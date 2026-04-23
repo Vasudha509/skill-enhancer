@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
-import axios from 'axios'
+import api from '../services/api'
 import {
   Award,
   Trophy,
@@ -37,8 +37,8 @@ export default function BadgesPage() {
       setLoading(true)
       console.log('🏅 Fetching badges...')
 
-      const response = await axios.get(
-        `http://localhost:3001/api/gamification/badges/${user.studentId}`
+      const response = await api.get(
+        `/api/gamification/badges/${user.studentId}`
       )
 
       console.log('✅ Badges loaded:', {

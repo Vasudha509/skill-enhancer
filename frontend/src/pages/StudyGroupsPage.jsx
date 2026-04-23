@@ -1,7 +1,8 @@
+﻿import toast from 'react-hot-toast'
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useNavigate } from 'react-router-dom'
-import axios from 'axios'
+import api from '../services/api'
 import {
   Users,
   Plus,
@@ -42,8 +43,8 @@ export default function StudyGroupsPage() {
       console.log('🔍 Fetching groups for:', user.studentId)
 
       const [allResponse, myResponse] = await Promise.all([
-        axios.get('http://localhost:3001/api/study-groups/all'),
-        axios.get(`http://localhost:3001/api/study-groups/student/${user.studentId}`)
+        api.get('/api/study-groups/all'),
+        api.get(`/api/study-groups/student/${user.studentId}`)
       ])
 
       console.log('📦 All groups response:', allResponse.data)
@@ -74,7 +75,7 @@ export default function StudyGroupsPage() {
 
   const createGroup = async () => {
     if (!newGroup.name.trim() || !newGroup.topic.trim()) {
-      alert('Please fill in group name and topic')
+      toast.success('Please fill in group name and topic')
       return
     }
 
@@ -82,7 +83,7 @@ export default function StudyGroupsPage() {
       setLoading(true)
       console.log('📝 Creating group:', newGroup)
 
-      const response = await axios.post('http://localhost:3001/api/study-groups/create', {
+      const response = await api.post('/api/study-groups/create', {
         studentId: user.studentId, // ✅ Changed from createdBy
         groupName: newGroup.name,   // ✅ Changed from name to groupName
         description: newGroup.description,
@@ -93,7 +94,7 @@ export default function StudyGroupsPage() {
 
       if (response.data.ok) {
         console.log('✅ Group created:', response.data.groupId)
-        alert('✅ Study group created successfully!')
+        toast.success('✅ Study group created successfully!')
         setShowCreateModal(false)
         setNewGroup({
           name: '',
@@ -104,11 +105,11 @@ export default function StudyGroupsPage() {
         })
         fetchGroups()
       } else {
-        alert('Failed to create group: ' + response.data.error)
+        toast.success('Failed to create group: ' + response.data.error)
       }
     } catch (err) {
       console.error('❌ Error creating group:', err)
-      alert('Error creating group. Please try again.')
+      toast.success('Error creating group. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -118,21 +119,21 @@ export default function StudyGroupsPage() {
     try {
       console.log('🚪 Joining group:', groupId)
 
-      const response = await axios.post('http://localhost:3001/api/study-groups/join', {
+      const response = await api.post('/api/study-groups/join', {
         groupId,
         studentId: user.studentId
       })
 
       if (response.data.ok) {
         console.log('✅ Joined group successfully')
-        alert('✅ Successfully joined the group!')
+        toast.success('✅ Successfully joined the group!')
         fetchGroups()
       } else {
-        alert('Failed to join group: ' + response.data.error)
+        toast.success('Failed to join group: ' + response.data.error)
       }
     } catch (err) {
       console.error('❌ Error joining group:', err)
-      alert('Error joining group. Please try again.')
+      toast.success('Error joining group. Please try again.')
     }
   }
 

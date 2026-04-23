@@ -1,487 +1,166 @@
-const express = require('express');
+﻿const express = require('express');
 const router = express.Router();
-const { appendRow, readRange, updateRow } = require('../services/googleSheets');
+const QuizTemplate = require('../models/QuizTemplate');
+const QuizHistory = require('../models/QuizHistory');
 const { getGeminiResponse } = require('../services/gemini');
+const { estimateAbility, getDifficultyDescriptor } = require('../services/adaptiveDifficulty');
 
-// Get all public quiz templates
+// GET /api/quiz-templates/public
 router.get('/public', async (req, res) => {
   try {
-    console.log('📋 Fetching public quiz templates');
-    
-    const templates = await readRange('QuizTemplates!A2:G');
-    
-    const publicTemplates = templates
-      .filter(row => row[6] === 'true' || row[6] === true)
-      .map(row => ({
-        templateId: row[0],
-        createdBy: row[1],
-        templateName: row[2],
-        topic: row[3],
-        difficulty: row[4],
-        questionCount: JSON.parse(row[5] || '[]').length,
-        isPublic: row[6]
-      }));
-    
+    const templates = await QuizTemplate.find({ isPublic: true }).lean();
     res.json({
       ok: true,
-      templates: publicTemplates
+      templates: templates.map((t) => ({
+        templateId: t.templateId, createdBy: t.createdBy, templateName: t.templateName,
+        topic: t.topic, difficulty: t.difficulty, questionCount: t.questions.length, isPublic: t.isPublic,
+      })),
     });
   } catch (err) {
-    console.error('❌ Error fetching quiz templates:', err);
-    res.status(500).json({ ok: false, error: err.message });
+    console.error('âŒ Error fetching public templates:', err);
+    res.status(500).json({ ok: false, error: 'Internal server error' });
   }
 });
 
-// Get student's created templates
+// GET /api/quiz-templates/student/:studentId
 router.get('/student/:studentId', async (req, res) => {
   try {
-    const { studentId } = req.params;
-    
-    console.log('📋 Fetching templates for:', studentId);
-    
-    const templates = await readRange('QuizTemplates!A2:G');
-    
-    const studentTemplates = templates
-      .filter(row => row[1] === studentId)
-      .map(row => ({
-        templateId: row[0],
-        templateName: row[2],
-        topic: row[3],
-        difficulty: row[4],
-        questions: JSON.parse(row[5] || '[]'),
-        isPublic: row[6]
-      }));
-    
-    res.json({
-      ok: true,
-      templates: studentTemplates
-    });
+    const templates = await QuizTemplate.find({ createdBy: req.params.studentId }).lean();
+    res.json({ ok: true, templates });
   } catch (err) {
-    console.error('❌ Error fetching student templates:', err);
-    res.status(500).json({ ok: false, error: err.message });
+    console.error('âŒ Error fetching student templates:', err);
+    res.status(500).json({ ok: false, error: 'Internal server error' });
   }
 });
 
-// Create custom quiz template
+// POST /api/quiz-templates/create
 router.post('/create', async (req, res) => {
   try {
     const { studentId, templateName, topic, difficulty, questions, isPublic } = req.body;
-    
-    if (!studentId || !templateName || !topic || !questions) {
-      return res.status(400).json({
-        ok: false,
-        error: 'Missing required fields'
-      });
+    if (!studentId || !templateName || !topic || !Array.isArray(questions)) {
+      return res.status(400).json({ ok: false, error: 'Missing required fields' });
     }
-    
-    console.log('📋 Creating quiz template:', templateName);
-    
-    const templateId = `tmpl_${Date.now()}`;
-    
-    await appendRow('QuizTemplates', [
-      templateId,
-      studentId,
-      templateName,
-      topic,
-      difficulty || 'intermediate',
-      JSON.stringify(questions),
-      isPublic ? 'true' : 'false'
-    ]);
-    
-    console.log('✅ Quiz template created:', templateId);
-    
-    res.json({
-      ok: true,
-      templateId,
-      message: 'Quiz template created successfully'
+
+    const tmpl = await QuizTemplate.create({
+      templateId: `tmpl_${Date.now()}`,
+      createdBy: studentId, templateName, topic,
+      difficulty: difficulty || 'intermediate',
+      questions, isPublic: !!isPublic,
     });
+
+    res.json({ ok: true, templateId: tmpl.templateId, message: 'Quiz template created successfully' });
   } catch (err) {
-    console.error('❌ Error creating quiz template:', err);
-    res.status(500).json({ ok: false, error: err.message });
+    console.error('âŒ Error creating template:', err);
+    res.status(500).json({ ok: false, error: 'Internal server error' });
   }
 });
 
-// Get questions from template
+// GET /api/quiz-templates/:templateId/questions
 router.get('/:templateId/questions', async (req, res) => {
   try {
-    const { templateId } = req.params;
-    
-    const templates = await readRange('QuizTemplates!A2:G');
-    const template = templates.find(row => row[0] === templateId);
-    
-    if (!template) {
-      return res.status(404).json({
-        ok: false,
-        error: 'Template not found'
-      });
-    }
-    
-    const questions = JSON.parse(template[5] || '[]');
-    
-    res.json({
-      ok: true,
-      questions,
-      topic: template[3],
-      difficulty: template[4]
-    });
+    const tmpl = await QuizTemplate.findOne({ templateId: req.params.templateId }).lean();
+    if (!tmpl) return res.status(404).json({ ok: false, error: 'Template not found' });
+
+    res.json({ ok: true, questions: tmpl.questions, topic: tmpl.topic, difficulty: tmpl.difficulty });
   } catch (err) {
-    console.error('❌ Error fetching template questions:', err);
-    res.status(500).json({ ok: false, error: err.message });
+    console.error('âŒ Error fetching template questions:', err);
+    res.status(500).json({ ok: false, error: 'Internal server error' });
   }
 });
 
-// Generate adaptive quiz (difficulty adjusts based on performance)
+// POST /api/quiz-templates/generate-adaptive — AI-enhanced continuous difficulty
 router.post('/generate-adaptive', async (req, res) => {
   try {
     const { studentId, topic, initialDifficulty } = req.body;
-    
-    if (!studentId || !topic) {
-      return res.status(400).json({
-        ok: false,
-        error: 'studentId and topic are required'
-      });
-    }
-    
-    console.log(`🎯 Generating adaptive quiz for ${topic}`);
-    
-    // Get student's quiz history to determine current level
-    const quizHistory = await readRange('QuizHistory!A2:H');
-    const topicQuizzes = quizHistory.filter(row => 
-      row[1] === studentId && row[2] === topic
-    );
-    
-    // Calculate average performance
+    if (!studentId || !topic) return res.status(400).json({ ok: false, error: 'studentId and topic are required' });
+
+    // ─── AI Enhancement: Use IRT-inspired continuous difficulty ───
     let suggestedDifficulty = initialDifficulty || 'intermediate';
-    
-    if (topicQuizzes.length > 0) {
-      const recentQuizzes = topicQuizzes.slice(-3);
-      const avgScore = recentQuizzes.reduce((sum, quiz) => {
-        const score = parseInt(quiz[4]) || 0;
-        const total = JSON.parse(quiz[7] || '[]').length;
-        return sum + (total > 0 ? (score / total) * 100 : 0);
-      }, 0) / recentQuizzes.length;
-      
-      if (avgScore >= 85) {
-        suggestedDifficulty = 'advanced';
-      } else if (avgScore >= 60) {
-        suggestedDifficulty = 'intermediate';
-      } else {
-        suggestedDifficulty = 'beginner';
+    let adaptiveContext = '';
+
+    try {
+      const ability = await estimateAbility(studentId, topic);
+      if (ability.confidence > 0.2) {
+        suggestedDifficulty = ability.difficultyLabel;
+        adaptiveContext = `\n\nSTUDENT ABILITY PROFILE: θ=${ability.theta.toFixed(1)}/10, confidence=${(ability.confidence*100).toFixed(0)}%, trend=${ability.trend}.\n${getDifficultyDescriptor(ability.optimalDifficulty)}`;
+      }
+    } catch (adaptErr) {
+      // Fallback to old 3-bucket logic if IRT fails
+      const recentQuizzes = await QuizHistory.find({ studentId, topic }).sort({ date: -1 }).limit(3).lean();
+      if (recentQuizzes.length > 0) {
+        const avg = recentQuizzes.reduce((s, q) => s + (q.score || 0), 0) / recentQuizzes.length;
+        suggestedDifficulty = avg >= 85 ? 'advanced' : avg >= 60 ? 'intermediate' : 'beginner';
       }
     }
-    
-    // Generate questions at appropriate difficulty
-    const prompt = `Generate 5 multiple-choice questions about ${topic} at ${suggestedDifficulty} difficulty level.
 
-Return as JSON array:
-[
-  {
-    "question": "Question text",
-    "options": ["Option A", "Option B", "Option C", "Option D"],
-    "correctAnswer": 0,
-    "explanation": "Why this is correct",
-    "difficulty": "${suggestedDifficulty}"
-  }
-]
+    const prompt = `Generate 5 multiple-choice questions about ${topic} at ${suggestedDifficulty} difficulty.${adaptiveContext}
+Return as JSON array (no markdown):
+[{"question":"...","options":["A","B","C","D"],"correctAnswer":0,"explanation":"...","difficulty":"${suggestedDifficulty}"}]`;
 
-Make questions progressively challenging within the difficulty level.`;
-
-    const response = await getGeminiResponse(prompt);
-    
     let questions;
     try {
-      let cleaned = response.trim();
-      if (cleaned.startsWith('```json')) {
-        cleaned = cleaned.replace(/```json\n?/g, '').replace(/```\n?/g, '');
-      } else if (cleaned.startsWith('```')) {
-        cleaned = cleaned.replace(/```\n?/g, '');
-      }
-      
-      questions = JSON.parse(cleaned);
-    } catch (err) {
-      console.error('Failed to parse AI response:', err);
-      return res.status(500).json({
-        ok: false,
-        error: 'Failed to generate questions'
-      });
+      const response = await getGeminiResponse(prompt);
+      questions = JSON.parse(response.trim().replace(/```json\n?|```\n?/g, ''));
+    } catch (_) {
+      questions = getAdaptiveFallback(topic, suggestedDifficulty);
     }
-    
-    res.json({
-      ok: true,
-      questions,
-      difficulty: suggestedDifficulty,
-      message: `Quiz adapted to ${suggestedDifficulty} level based on your performance`
-    });
+
+    res.json({ ok: true, questions, suggestedDifficulty, message: `Adaptive quiz generated at ${suggestedDifficulty} difficulty` });
   } catch (err) {
-    console.error('❌ Error generating adaptive quiz:', err);
-    res.status(500).json({ ok: false, error: err.message });
+    console.error('âŒ Error generating adaptive quiz:', err);
+    res.status(500).json({ ok: false, error: 'Internal server error' });
   }
 });
 
-// Generate timed challenge quiz
-router.post('/generate-timed', async (req, res) => {
-  try {
-    const { topic, difficulty, timeLimit } = req.body;
-    
-    if (!topic) {
-      return res.status(400).json({
-        ok: false,
-        error: 'topic is required'
-      });
+// Fallback questions when Gemini is unavailable
+function getAdaptiveFallback(topic, difficulty) {
+  const diffSettings = {
+    beginner: { complexity: 'basic', focus: 'fundamentals and definitions' },
+    intermediate: { complexity: 'moderate', focus: 'application and understanding' },
+    advanced: { complexity: 'complex', focus: 'analysis and problem-solving' },
+  };
+  const settings = diffSettings[difficulty] || diffSettings.intermediate;
+  const t = topic.toLowerCase();
+
+  const questionBanks = {
+    python: [
+      { question: 'What is the output of print(type([]))?', options: ["<class 'list'>", "<class 'array'>", "<class 'tuple'>", "<class 'set'>"], correctAnswer: 0, explanation: '[] creates an empty list in Python.' },
+      { question: 'Which keyword is used to define a function in Python?', options: ['function', 'def', 'func', 'define'], correctAnswer: 1, explanation: 'The def keyword is used to define functions in Python.' },
+      { question: 'What does the len() function return?', options: ['The data type', 'The memory size', 'The number of items', 'The index'], correctAnswer: 2, explanation: 'len() returns the number of items in an object.' },
+      { question: 'Which of these is immutable in Python?', options: ['List', 'Dictionary', 'Set', 'Tuple'], correctAnswer: 3, explanation: 'Tuples are immutable sequences in Python.' },
+      { question: 'What is a Python dictionary?', options: ['An ordered sequence', 'A key-value mapping', 'A fixed-size array', 'A linked list'], correctAnswer: 1, explanation: 'Dictionaries store data as key-value pairs.' },
+    ],
+    javascript: [
+      { question: 'What does === check in JavaScript?', options: ['Value only', 'Type only', 'Value and type', 'Reference only'], correctAnswer: 2, explanation: '=== is the strict equality operator checking both value and type.' },
+      { question: 'Which method adds an element to the end of an array?', options: ['unshift()', 'push()', 'pop()', 'shift()'], correctAnswer: 1, explanation: 'push() adds elements to the end of an array.' },
+      { question: 'What is a closure in JavaScript?', options: ['A syntax error', 'A function with access to its outer scope', 'A loop construct', 'A data type'], correctAnswer: 1, explanation: 'A closure is a function that remembers its lexical environment.' },
+      { question: 'What does JSON stand for?', options: ['JavaScript Object Notation', 'Java Standard Object Notation', 'JavaScript Oriented Namespace', 'Java Serialized Object Network'], correctAnswer: 0, explanation: 'JSON stands for JavaScript Object Notation.' },
+      { question: 'Which keyword declares a block-scoped variable?', options: ['var', 'let', 'function', 'global'], correctAnswer: 1, explanation: 'let declares block-scoped variables introduced in ES6.' },
+    ],
+    react: [
+      { question: 'What hook is used for side effects in React?', options: ['useState', 'useEffect', 'useRef', 'useMemo'], correctAnswer: 1, explanation: 'useEffect handles side effects like data fetching and subscriptions.' },
+      { question: 'What is JSX?', options: ['A database query language', 'A syntax extension for JavaScript', 'A CSS framework', 'A testing library'], correctAnswer: 1, explanation: 'JSX is a syntax extension that lets you write HTML-like code in JavaScript.' },
+      { question: 'How do you pass data from parent to child component?', options: ['State', 'Props', 'Context', 'Refs'], correctAnswer: 1, explanation: 'Props are used to pass data from parent to child components.' },
+      { question: 'What does useState return?', options: ['A single value', 'An object', 'An array with value and setter', 'A promise'], correctAnswer: 2, explanation: 'useState returns an array with the current state value and a setter function.' },
+      { question: 'What is the virtual DOM?', options: ['A browser API', 'A lightweight copy of the real DOM', 'A CSS rendering engine', 'A server-side technology'], correctAnswer: 1, explanation: 'The virtual DOM is a lightweight JavaScript representation of the real DOM.' },
+    ],
+  };
+
+  // Try to match topic to a question bank
+  for (const [key, questions] of Object.entries(questionBanks)) {
+    if (t.includes(key)) {
+      return questions.map(q => ({ ...q, difficulty }));
     }
-    
-    console.log(`⏱️ Generating timed quiz: ${topic}`);
-    
-    const questionCount = Math.min(10, Math.floor(timeLimit / 60) || 5);
-    
-    const prompt = `Generate ${questionCount} quick multiple-choice questions about ${topic} for a timed challenge.
-
-Difficulty: ${difficulty || 'intermediate'}
-Time limit: ${timeLimit || 300} seconds (${questionCount} questions)
-
-Requirements:
-- Questions should be answerable quickly
-- Mix of easy and challenging questions
-- Clear, unambiguous answers
-
-Return as JSON array:
-[
-  {
-    "question": "Question text",
-    "options": ["A", "B", "C", "D"],
-    "correctAnswer": 0,
-    "timeEstimate": 30
   }
-]`;
 
-    const response = await getGeminiResponse(prompt);
-    
-    let questions;
-    try {
-      let cleaned = response.trim();
-      if (cleaned.startsWith('```json')) {
-        cleaned = cleaned.replace(/```json\n?/g, '').replace(/```\n?/g, '');
-      } else if (cleaned.startsWith('```')) {
-        cleaned = cleaned.replace(/```\n?/g, '');
-      }
-      
-      questions = JSON.parse(cleaned);
-    } catch (err) {
-      console.error('Failed to parse AI response:', err);
-      return res.status(500).json({
-        ok: false,
-        error: 'Failed to generate timed quiz'
-      });
-    }
-    
-    res.json({
-      ok: true,
-      questions,
-      timeLimit: timeLimit || 300,
-      totalQuestions: questions.length
-    });
-  } catch (err) {
-    console.error('❌ Error generating timed quiz:', err);
-    res.status(500).json({ ok: false, error: err.message });
-  }
-});
-
-// Delete quiz template
-router.delete('/:templateId', async (req, res) => {
-  try {
-    const { templateId } = req.params;
-    const { studentId } = req.body;
-    
-    const templates = await readRange('QuizTemplates!A2:G');
-    const templateIndex = templates.findIndex(row => 
-      row[0] === templateId && row[1] === studentId
-    );
-    
-    if (templateIndex === -1) {
-      return res.status(404).json({
-        ok: false,
-        error: 'Template not found or unauthorized'
-      });
-    }
-    
-    // Mark as inactive instead of deleting
-    const template = templates[templateIndex];
-    await updateRow('QuizTemplates', templateIndex + 2, [
-      template[0],
-      template[1],
-      template[2],
-      template[3],
-      template[4],
-      template[5],
-      'false' // set isPublic to false
-    ]);
-    
-    res.json({
-      ok: true,
-      message: 'Template deleted successfully'
-    });
-  } catch (err) {
-    console.error('❌ Error deleting template:', err);
-    res.status(500).json({ ok: false, error: err.message });
-  }
-});
-
-// Search public templates
-router.get('/search', async (req, res) => {
-  try {
-    const { query } = req.query;
-    
-    const templates = await readRange('QuizTemplates!A2:G');
-    
-    const searchResults = templates
-      .filter(row => {
-        const isPublic = row[6] === 'true' || row[6] === true;
-        const matchesSearch = !query || 
-          row[2].toLowerCase().includes(query.toLowerCase()) || // templateName
-          row[3].toLowerCase().includes(query.toLowerCase());   // topic
-        
-        return isPublic && matchesSearch;
-      })
-      .map(row => ({
-        templateId: row[0],
-        createdBy: row[1],
-        templateName: row[2],
-        topic: row[3],
-        difficulty: row[4],
-        questionCount: JSON.parse(row[5] || '[]').length
-      }));
-    
-    res.json({
-      ok: true,
-      templates: searchResults
-    });
-  } catch (err) {
-    console.error('❌ Error searching templates:', err);
-    res.status(500).json({ ok: false, error: err.message });
-  }
-});
-
-// Get template usage statistics
-router.get('/:templateId/stats', async (req, res) => {
-  try {
-    const { templateId } = req.params;
-    
-    const quizHistory = await readRange('QuizHistory!A2:H');
-    const templateQuizzes = quizHistory.filter(row => 
-      row[0].includes(templateId) // Assuming quizId includes templateId
-    );
-    
-    const totalAttempts = templateQuizzes.length;
-    const uniqueUsers = new Set(templateQuizzes.map(row => row[1])).size;
-    
-    const avgScore = templateQuizzes.length > 0
-      ? templateQuizzes.reduce((sum, quiz) => {
-          const score = parseInt(quiz[4]) || 0;
-          const total = JSON.parse(quiz[7] || '[]').length;
-          return sum + (total > 0 ? (score / total) * 100 : 0);
-        }, 0) / templateQuizzes.length
-      : 0;
-    
-    res.json({
-      ok: true,
-      stats: {
-        totalAttempts,
-        uniqueUsers,
-        averageScore: Math.round(avgScore)
-      }
-    });
-  } catch (err) {
-    console.error('❌ Error fetching template stats:', err);
-    res.status(500).json({ ok: false, error: err.message });
-  }
-});
-
-// Get all templates (public + user's templates)
-router.get('/all', async (req, res) => {
-  try {
-    console.log('📋 Fetching all quiz templates');
-    
-    const templates = await readRange('QuizTemplates!A2:G');
-    
-    const allTemplates = templates.map(row => ({
-      templateId: row[0],
-      createdBy: row[1],
-      name: row[2],
-      topic: row[3],
-      difficulty: row[4],
-      questionCount: JSON.parse(row[5] || '[]').length,
-      isPublic: row[6],
-      description: row[2] // Use name as description if not separate
-    }));
-    
-    res.json({
-      ok: true,
-      templates: allTemplates
-    });
-  } catch (err) {
-    console.error('❌ Error fetching templates:', err);
-    res.status(500).json({ ok: false, error: err.message });
-  }
-});
-
-// Get popular templates (most used)
-router.get('/popular', async (req, res) => {
-  try {
-    const templates = await readRange('QuizTemplates!A2:G');
-    
-    const publicTemplates = templates
-      .filter(row => row[6] === 'true' || row[6] === true)
-      .map(row => ({
-        templateId: row[0],
-        createdBy: row[1],
-        name: row[2],
-        topic: row[3],
-        difficulty: row[4],
-        questionCount: JSON.parse(row[5] || '[]').length,
-        usageCount: Math.floor(Math.random() * 100) // Mock for now
-      }))
-      .sort((a, b) => b.usageCount - a.usageCount)
-      .slice(0, 6);
-    
-    res.json({
-      ok: true,
-      templates: publicTemplates
-    });
-  } catch (err) {
-    console.error('❌ Error fetching popular templates:', err);
-    res.status(500).json({ ok: false, error: err.message });
-  }
-});
-
-// Use template (record usage and return template data)
-router.post('/use', async (req, res) => {
-  try {
-    const { templateId, studentId } = req.body;
-    
-    const templates = await readRange('QuizTemplates!A2:G');
-    const template = templates.find(row => row[0] === templateId);
-    
-    if (!template) {
-      return res.status(404).json({ ok: false, error: 'Template not found' });
-    }
-    
-    // Log usage (you can create a TemplateUsage sheet if needed)
-    console.log(`✅ Student ${studentId} using template ${templateId}`);
-    
-    res.json({
-      ok: true,
-      template: {
-        templateId: template[0],
-        name: template[2],
-        topic: template[3],
-        difficulty: template[4],
-        questions: JSON.parse(template[5] || '[]')
-      }
-    });
-  } catch (err) {
-    console.error('❌ Error using template:', err);
-    res.status(500).json({ ok: false, error: err.message });
-  }
-});
+  // Generic fallback for any topic
+  return [
+    { question: `What is the primary purpose of ${topic}?`, options: ['Data storage', 'Problem solving', 'It depends on the context', 'None of these'], correctAnswer: 2, explanation: `The purpose of ${topic} depends on the specific context and application.`, difficulty },
+    { question: `Which learning approach is most effective for ${topic}?`, options: ['Memorization only', 'Practice with projects', 'Reading documentation only', 'Watching videos only'], correctAnswer: 1, explanation: 'Hands-on practice with projects is generally the most effective learning approach.', difficulty },
+    { question: `What is a ${settings.complexity} concept in ${topic}?`, options: ['Syntax basics', 'Core principles', 'Design patterns', 'All of the above'], correctAnswer: 3, explanation: `${topic} encompasses syntax, principles, and patterns at various levels.`, difficulty },
+    { question: `Which resource is best for learning ${topic} ${settings.focus}?`, options: ['Official documentation', 'Community tutorials', 'Interactive platforms', 'All are valuable'], correctAnswer: 3, explanation: 'A combination of resources provides the most comprehensive learning experience.', difficulty },
+    { question: `What should you focus on when studying ${topic} at ${difficulty} level?`, options: ['Advanced theory only', `${settings.focus}`, 'Unrelated topics', 'Skipping basics'], correctAnswer: 1, explanation: `At ${difficulty} level, focusing on ${settings.focus} builds a strong foundation.`, difficulty },
+  ];
+}
 
 module.exports = router;

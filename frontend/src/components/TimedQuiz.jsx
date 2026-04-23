@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { X, Clock, CheckCircle, XCircle, ChevronLeft, ChevronRight } from 'lucide-react'
-import axios from 'axios'
+import api from '../services/api'
 import { useAuth } from '../contexts/AuthContext'
 
 export default function TimedQuiz({ template, timeLimit, onClose, onComplete }) {
@@ -75,7 +75,7 @@ export default function TimedQuiz({ template, timeLimit, onClose, onComplete }) 
 
     // Save to history
     try {
-      await axios.post('http://localhost:3001/api/quiz/submit', {
+      await api.post('/api/quiz/submit', {
         studentId: user.studentId,
         topic: template.topic,
         score: correctCount,
@@ -85,7 +85,7 @@ export default function TimedQuiz({ template, timeLimit, onClose, onComplete }) 
 
       // Award XP
       const xpAmount = correctCount * 10 + speedBonus
-      await axios.post('http://localhost:3001/api/gamification/award-xp', {
+      await api.post('/api/gamification/award-xp', {
         studentId: user.studentId,
         xpAmount,
         reason: `Completed timed quiz: ${template.templateName}`,

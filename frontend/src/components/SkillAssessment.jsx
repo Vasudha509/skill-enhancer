@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useAuth } from '../contexts/AuthContext'
-import axios from 'axios'
+import api from '../services/api'
 import { 
   Brain, 
   Loader, 
@@ -25,28 +25,30 @@ export default function SkillAssessment({ topic, onComplete, onSkip }) {
     setError('')
 
     try {
-      const response = await axios.post('http://localhost:3001/api/assessments/generate', {
-        topic
+      const response = await api.post('/api/assessment/start', {
+        studentId: user.studentId,
+        subjects: ['python', 'javascript', 'data-structures']
       })
 
       if (response.data.ok) {
         setQuiz(response.data.questions)
         setStep('quiz')
       } else {
-        setError('Failed to generate assessment')
+        setError(response.data.error || 'Failed to generate assessment')
       }
     } catch (err) {
       console.error('Error generating assessment:', err)
-      setError('Failed to generate assessment')
+      setError(err.response?.data?.error || 'Failed to generate assessment. Please try again.')
     } finally {
       setLoading(false)
     }
   }
 
-  const handleAnswerChange = (questionIndex, answer) => {
+  // Store the OPTION INDEX (0-3), not the option text
+  const handleAnswerChange = (questionIndex, optionIndex) => {
     setAnswers({
       ...answers,
-      [questionIndex]: answer
+      [questionIndex]: optionIndex
     })
   }
 
@@ -55,27 +57,26 @@ export default function SkillAssessment({ topic, onComplete, onSkip }) {
     setError('')
 
     try {
-      const studentAnswers = quiz.map((_, idx) => answers[idx] || '')
-      const correctAnswers = quiz.map(q => q.answer)
-      const difficulties = quiz.map(q => q.difficulty)
+      // answers are numeric option indices (0-3)
+      const studentAnswers = quiz.map((_, idx) => answers[idx] ?? -1)
 
-      const response = await axios.post('http://localhost:3001/api/assessments/submit', {
+      const response = await api.post('/api/assessment/submit', {
         studentId: user.studentId,
-        topic,
         answers: studentAnswers,
-        correctAnswers,
-        difficulties
+        questions: quiz,
+        subjects: ['python', 'javascript', 'data-structures']
       })
 
       if (response.data.ok) {
+        const assessmentData = response.data.assessment
         const feedback = quiz.map((q, idx) => ({
-          correct: studentAnswers[idx] === correctAnswers[idx],
-          correctAnswer: correctAnswers[idx]
+          correct: studentAnswers[idx] === q.correctAnswer,
+          correctAnswer: q.options[q.correctAnswer] || 'N/A'
         }))
 
         setResult({
-          score: response.data.score,
-          detectedLevel: response.data.detectedLevel,
+          score: assessmentData.totalScore,
+          detectedLevel: assessmentData.levelName || 'Intermediate',
           feedback
         })
         setStep('result')
@@ -214,9 +215,9 @@ export default function SkillAssessment({ topic, onComplete, onSkip }) {
                         <input
                           type="radio"
                           name={`question-${idx}`}
-                          value={option}
-                          checked={answers[idx] === option}
-                          onChange={() => handleAnswerChange(idx, option)}
+                          value={optIdx}
+                          checked={answers[idx] === optIdx}
+                          onChange={() => handleAnswerChange(idx, optIdx)}
                           className="mr-3 text-primary-600 focus:ring-primary-500"
                         />
                         <span className="text-gray-700 dark:text-gray-300">{option}</span>

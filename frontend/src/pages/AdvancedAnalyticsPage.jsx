@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
-import axios from 'axios'
+import api from '../services/api'
 import {
   TrendingUp,
   TrendingDown,
@@ -49,9 +49,9 @@ export default function AdvancedAnalyticsPage() {
     try {
       setLoading(true)
       const [comprehensiveRes, trendsRes, topicsRes] = await Promise.all([
-        axios.get(`http://localhost:3001/api/performance-analytics/comprehensive/${user.studentId}?timeframe=${timeframe}`),
-        axios.get(`http://localhost:3001/api/performance-analytics/trends/${user.studentId}?period=weekly`),
-        axios.get(`http://localhost:3001/api/performance-analytics/topics/${user.studentId}`)
+        api.get(`/api/performance-analytics/comprehensive/${user.studentId}?timeframe=${timeframe}`),
+        api.get(`/api/performance-analytics/trends/${user.studentId}?period=weekly`),
+        api.get(`/api/performance-analytics/topics/${user.studentId}`)
       ])
 
       setAnalytics(comprehensiveRes.data.analytics)
@@ -69,7 +69,7 @@ export default function AdvancedAnalyticsPage() {
 
     try {
       setInsightsLoading(true)
-      const response = await axios.post('http://localhost:3001/api/performance-analytics/ai-insights', {
+      const response = await api.post('/api/performance-analytics/ai-insights', {
         studentId: user.studentId,
         analyticsData: analytics
       })
@@ -87,6 +87,52 @@ export default function AdvancedAnalyticsPage() {
       ...prev,
       [section]: !prev[section]
     }))
+  }
+
+  const formatInsightText = (value, fallback = 'No insight available.') => {
+    if (typeof value === 'string') {
+      const text = value.trim()
+      return text || fallback
+    }
+
+    if (typeof value === 'number') return String(value)
+
+    if (Array.isArray(value)) {
+      const joined = value
+        .map(item => formatInsightText(item, ''))
+        .filter(Boolean)
+        .join(' ')
+
+      return joined || fallback
+    }
+
+    if (value && typeof value === 'object') {
+      const priority = typeof value.priority === 'string' ? value.priority.trim() : ''
+      const action = typeof value.action === 'string' ? value.action.trim() : ''
+      const message = typeof value.message === 'string' ? value.message.trim() : ''
+
+      if (message && action && priority) return `[${priority.toUpperCase()}] ${action}: ${message}`
+      if (message && action) return `${action}: ${message}`
+      if (message) return message
+      if (action) return action
+      if (priority) return `Priority: ${priority}`
+
+      const textLike = ['text', 'title', 'description', 'summary']
+        .map(key => (typeof value[key] === 'string' ? value[key].trim() : ''))
+        .find(Boolean)
+
+      if (textLike) return textLike
+    }
+
+    return fallback
+  }
+
+  const formatInsightList = (items) => {
+    if (!Array.isArray(items)) return []
+
+    return items
+      .map(item => formatInsightText(item, ''))
+      .filter(Boolean)
   }
 
   if (loading) {
@@ -232,7 +278,7 @@ export default function AdvancedAnalyticsPage() {
               <InsightCard
                 title="Performance Summary"
                 icon={<BarChart3 className="h-5 w-5" />}
-                content={insights.summary}
+                content={formatInsightText(insights.summary)}
                 gradient="from-blue-50 to-cyan-50 dark:from-blue-900/20 dark:to-cyan-900/20"
                 borderColor="border-blue-200 dark:border-blue-800"
               />
@@ -247,7 +293,7 @@ export default function AdvancedAnalyticsPage() {
                       Key Strengths
                     </h4>
                     <ul className="space-y-3">
-                      {insights.strengths.map((strength, idx) => (
+                      {formatInsightList(insights.strengths).map((strength, idx) => (
                         <li key={idx} className="flex items-start gap-3 text-sm text-green-800 dark:text-green-300">
                           <div className="p-1.5 bg-green-500 rounded-full mt-0.5">
                             <Award className="h-3.5 w-3.5 text-white" />
@@ -267,7 +313,7 @@ export default function AdvancedAnalyticsPage() {
                       Areas for Improvement
                     </h4>
                     <ul className="space-y-3">
-                      {insights.improvements.map((improvement, idx) => (
+                      {formatInsightList(insights.improvements).map((improvement, idx) => (
                         <li key={idx} className="flex items-start gap-3 text-sm text-orange-800 dark:text-orange-300">
                           <div className="p-1.5 bg-orange-500 rounded-full mt-0.5">
                             <TrendingUp className="h-3.5 w-3.5 text-white" />
@@ -284,7 +330,7 @@ export default function AdvancedAnalyticsPage() {
               <InsightCard
                 title="Learning Patterns Analysis"
                 icon={<LineChart className="h-5 w-5" />}
-                content={insights.patterns}
+                content={formatInsightText(insights.patterns)}
                 gradient="from-purple-50 to-pink-50 dark:from-purple-900/20 dark:to-pink-900/20"
                 borderColor="border-purple-200 dark:border-purple-800"
               />
@@ -293,7 +339,7 @@ export default function AdvancedAnalyticsPage() {
               <InsightCard
                 title="Predictive Insights"
                 icon={<TrendingUpIcon className="h-5 w-5" />}
-                content={insights.predictions}
+                content={formatInsightText(insights.predictions)}
                 gradient="from-indigo-50 to-violet-50 dark:from-indigo-900/20 dark:to-violet-900/20"
                 borderColor="border-indigo-200 dark:border-indigo-800"
               />
@@ -307,7 +353,7 @@ export default function AdvancedAnalyticsPage() {
                     Personalized Recommendations
                   </h4>
                   <div className="space-y-4">
-                    {insights.recommendations.map((rec, idx) => (
+                    {formatInsightList(insights.recommendations).map((rec, idx) => (
                       <div key={idx} className="group/item flex items-start gap-4 bg-white/80 dark:bg-neutral-800/80 p-5 rounded-xl hover:shadow-lg transition-all duration-200 border border-neutral-200/50 dark:border-neutral-700/50 hover:scale-[1.02]">
                         <div className="flex-shrink-0 w-10 h-10 bg-gradient-to-br from-primary-500 to-accent-500 text-white rounded-xl flex items-center justify-center font-bold text-lg shadow-md">
                           {idx + 1}
@@ -324,7 +370,7 @@ export default function AdvancedAnalyticsPage() {
                 <div className="absolute inset-0 bg-gradient-to-r from-primary-500 to-accent-500 rounded-2xl blur-xl opacity-50 group-hover:opacity-70 transition-opacity"></div>
                 <div className="relative bg-gradient-to-r from-primary-500 via-purple-500 to-accent-500 rounded-2xl p-8 text-white text-center shadow-2xl">
                   <Zap className="h-14 w-14 mx-auto mb-4 animate-pulse" />
-                  <p className="text-xl md:text-2xl font-bold leading-relaxed">{insights.motivation}</p>
+                  <p className="text-xl md:text-2xl font-bold leading-relaxed">{formatInsightText(insights.motivation, 'Keep going. Consistent effort leads to strong results.')}</p>
                 </div>
               </div>
 

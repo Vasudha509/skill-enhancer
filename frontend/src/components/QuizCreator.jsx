@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { X, Plus, Trash2, AlertCircle } from 'lucide-react'
-import axios from 'axios'
+import api from '../services/api'
 import { useAuth } from '../contexts/AuthContext'
 
 export default function QuizCreator({ onClose, onSuccess }) {
@@ -75,7 +75,7 @@ export default function QuizCreator({ onClose, onSuccess }) {
     setCreating(true)
 
     try {
-      const response = await axios.post('http://localhost:3001/api/quiz-templates/create', {
+      const response = await api.post('/api/quiz-templates/create', {
         createdBy: user.studentId,
         templateName,
         topic,

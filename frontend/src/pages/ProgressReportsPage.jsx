@@ -1,6 +1,7 @@
+﻿import toast from 'react-hot-toast'
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
-import axios from 'axios'
+import api from '../services/api'
 import {
   FileText,
   Download,
@@ -37,8 +38,8 @@ export default function ProgressReportsPage() {
       setLoading(true)
       console.log('📊 Fetching progress reports...')
 
-      const response = await axios.get(
-        `http://localhost:3001/api/analytics/reports/${user.studentId}`
+      const response = await api.get(
+        `/api/analytics/reports/${user.studentId}`
       )
 
       if (response.data.ok) {
@@ -58,22 +59,22 @@ export default function ProgressReportsPage() {
       setGenerating(true)
       console.log('🤖 Generating AI progress report...')
 
-      const response = await axios.post(
-        'http://localhost:3001/api/analytics/generate-report',
+      const response = await api.post(
+        '/api/analytics/generate-report',
         { studentId: user.studentId }
       )
 
       if (response.data.ok) {
         console.log('✅ Report generated successfully')
-        alert('✅ Progress report generated successfully!')
+        toast.success('✅ Progress report generated successfully!')
         fetchReports()
       } else {
-        alert('Failed to generate report: ' + response.data.error)
+        toast.success('Failed to generate report: ' + response.data.error)
       }
 
     } catch (err) {
       console.error('❌ Error generating report:', err)
-      alert('Error generating report. Please try again.')
+      toast.success('Error generating report. Please try again.')
     } finally {
       setGenerating(false)
     }
@@ -86,7 +87,7 @@ export default function ProgressReportsPage() {
   const downloadReport = (report) => {
     console.log('📥 Downloading report:', report.reportId)
     // TODO: Implement PDF download
-    alert('PDF download feature coming soon!')
+    toast.success('PDF download feature coming soon!')
   }
 
   if (loading) {

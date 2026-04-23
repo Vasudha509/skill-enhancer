@@ -25,7 +25,7 @@ export default function Navbar() {
   // Only essential navigation items for navbar
   const mainNavItems = [
     { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
-    { name: 'Quiz', path: '/quiz', icon: Brain },
+    { name: 'Quiz', path: '/quiz-selection', icon: Brain },
     { name: 'Learning', path: '/learning', icon: BookOpen },
     { name: 'Analytics', path: '/analytics', icon: BarChart3 },
   ]
@@ -33,7 +33,7 @@ export default function Navbar() {
   // All other navigation items for mobile menu
   const allNavItems = [
     { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
-    { name: 'Quiz', path: '/quiz', icon: Brain },
+    { name: 'Quiz', path: '/quiz-selection', icon: Brain },
     { name: 'Learning', path: '/learning', icon: BookOpen },
     { name: 'Analytics', path: '/analytics', icon: BarChart3 },
     { name: 'Learning Path', path: '/learning-path' },

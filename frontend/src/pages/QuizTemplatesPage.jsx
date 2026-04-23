@@ -1,7 +1,8 @@
+﻿import toast from 'react-hot-toast'
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useNavigate } from 'react-router-dom'
-import axios from 'axios'
+import api from '../services/api'
 import {
   BookTemplate,
   Plus,
@@ -54,9 +55,9 @@ export default function QuizTemplatesPage() {
       console.log('📚 Fetching quiz templates...')
 
       const [allRes, myRes, popularRes] = await Promise.all([
-        axios.get('http://localhost:3001/api/quiz-templates/all'),
-        axios.get(`http://localhost:3001/api/quiz-templates/student/${user.studentId}`),
-        axios.get('http://localhost:3001/api/quiz-templates/popular')
+        api.get('/api/quiz-templates/all'),
+        api.get(`/api/quiz-templates/student/${user.studentId}`),
+        api.get('/api/quiz-templates/popular')
       ])
 
       console.log('✅ Templates loaded:', {
@@ -78,7 +79,7 @@ export default function QuizTemplatesPage() {
 
   const createTemplate = async () => {
     if (!newTemplate.name.trim() || !newTemplate.topic.trim()) {
-      alert('Please fill in template name and topic')
+      toast.success('Please fill in template name and topic')
       return
     }
 
@@ -86,14 +87,14 @@ export default function QuizTemplatesPage() {
       setLoading(true)
       console.log('📝 Creating template:', newTemplate)
 
-      const response = await axios.post('http://localhost:3001/api/quiz-templates/create', {
+      const response = await api.post('/api/quiz-templates/create', {
         ...newTemplate,
         createdBy: user.studentId
       })
 
       if (response.data.ok) {
         console.log('✅ Template created:', response.data.templateId)
-        alert('✅ Quiz template created successfully!')
+        toast.success('✅ Quiz template created successfully!')
         setShowCreateModal(false)
         setNewTemplate({
           name: '',
@@ -106,11 +107,11 @@ export default function QuizTemplatesPage() {
         })
         fetchTemplates()
       } else {
-        alert('Failed to create template: ' + response.data.error)
+        toast.success('Failed to create template: ' + response.data.error)
       }
     } catch (err) {
       console.error('❌ Error creating template:', err)
-      alert('Error creating template. Please try again.')
+      toast.success('Error creating template. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -120,7 +121,7 @@ export default function QuizTemplatesPage() {
     try {
       console.log('🎯 Using template:', templateId)
       
-      const response = await axios.post('http://localhost:3001/api/quiz-templates/use', {
+      const response = await api.post('/api/quiz-templates/use', {
         templateId,
         studentId: user.studentId
       })
@@ -147,16 +148,16 @@ export default function QuizTemplatesPage() {
     try {
       console.log('🗑️ Deleting template:', templateId)
       
-      const response = await axios.delete(`http://localhost:3001/api/quiz-templates/${templateId}`)
+      const response = await api.delete(`/api/quiz-templates/${templateId}`)
 
       if (response.data.ok) {
         console.log('✅ Template deleted')
-        alert('Template deleted successfully')
+        toast.success('Template deleted successfully')
         fetchTemplates()
       }
     } catch (err) {
       console.error('❌ Error deleting template:', err)
-      alert('Error deleting template')
+      toast.success('Error deleting template')
     }
   }
 
@@ -164,7 +165,7 @@ export default function QuizTemplatesPage() {
     try {
       console.log('📋 Duplicating template:', template.templateId)
       
-      const response = await axios.post('http://localhost:3001/api/quiz-templates/create', {
+      const response = await api.post('/api/quiz-templates/create', {
         name: `${template.name} (Copy)`,
         description: template.description,
         topic: template.topic,
@@ -177,12 +178,12 @@ export default function QuizTemplatesPage() {
 
       if (response.data.ok) {
         console.log('✅ Template duplicated')
-        alert('Template duplicated successfully!')
+        toast.success('Template duplicated successfully!')
         fetchTemplates()
       }
     } catch (err) {
       console.error('❌ Error duplicating template:', err)
-      alert('Error duplicating template')
+      toast.success('Error duplicating template')
     }
   }
 

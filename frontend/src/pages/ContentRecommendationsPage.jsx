@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
-import axios from 'axios'
+import api from '../services/api'
 import {
   BookOpen,
   Video,
@@ -38,10 +38,10 @@ export default function ContentRecommendationsPage() {
     try {
       setLoading(true)
       const [recsRes, bookmarksRes, libraryRes, trendingRes] = await Promise.all([
-        axios.get(`http://localhost:3001/api/content/recommendations/${user.studentId}`),
-        axios.get(`http://localhost:3001/api/content/bookmarks/${user.studentId}`),
-        axios.get('http://localhost:3001/api/content/library'),
-        axios.get('http://localhost:3001/api/content/trending')
+        api.get(`/api/content/recommendations/${user.studentId}`),
+        api.get(`/api/content/bookmarks/${user.studentId}`),
+        api.get('/api/content/library'),
+        api.get('/api/content/trending')
       ])
 
       if (recsRes.data.ok) {
@@ -71,7 +71,7 @@ export default function ContentRecommendationsPage() {
       setGenerating(true)
       console.log('📚 Generating recommendations for:', topic)
       
-      const response = await axios.post('http://localhost:3001/api/content/generate-recommendations', {
+      const response = await api.post('/api/content/generate-recommendations', {
         studentId: user.studentId,
         topic,
         difficulty: 'intermediate',
@@ -93,7 +93,7 @@ export default function ContentRecommendationsPage() {
     try {
       console.log('🔖 Bookmarking content:', contentId)
       
-      const response = await axios.post('http://localhost:3001/api/content/bookmark', {
+      const response = await api.post('/api/content/bookmark', {
         studentId: user.studentId,
         contentId
       })
@@ -111,7 +111,7 @@ export default function ContentRecommendationsPage() {
     try {
       console.log('✅ Marking content complete:', contentId)
       
-      const response = await axios.put('http://localhost:3001/api/content/bookmark/complete', {
+      const response = await api.put('/api/content/bookmark/complete', {
         studentId: user.studentId,
         contentId
       })

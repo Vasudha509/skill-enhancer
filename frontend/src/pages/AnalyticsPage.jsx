@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
-import axios from 'axios'
+import api from '../services/api'
+import telemetry from '../services/telemetry'
 import {
   TrendingUp,
   TrendingDown,
@@ -28,22 +29,29 @@ export default function AnalyticsPage() {
   const [analytics, setAnalytics] = useState(null)
   const [timeRange, setTimeRange] = useState('week')
   const [refreshing, setRefreshing] = useState(false)
+  const [forecast, setForecast] = useState(null)
+  const [studentProfile, setStudentProfile] = useState(null)
+  const [weakTopics, setWeakTopics] = useState(null)
 
   useEffect(() => {
     if (user?.studentId) {
       fetchAnalytics()
+      telemetry.trackPageView('analytics')
     }
   }, [user, timeRange])
 
   const fetchAnalytics = async () => {
     try {
       setLoading(true)
-      const response = await axios.get(
-        `http://localhost:3001/api/analytics/${user.studentId}?range=${timeRange}`
+      const response = await api.get(
+        `/api/analytics/${user.studentId}?range=${timeRange}`
       )
 
       if (response.data.ok) {
         setAnalytics(response.data)
+        setForecast(response.data.forecast || null)
+        setStudentProfile(response.data.studentProfile || null)
+        setWeakTopics(response.data.mlWeakTopics || null)
       }
     } catch (err) {
       console.error('❌ Error fetching analytics:', err)
@@ -56,6 +64,24 @@ export default function AnalyticsPage() {
   const handleRefresh = () => {
     setRefreshing(true)
     fetchAnalytics()
+  }
+
+  const formatRecommendationText = (recommendation) => {
+    if (typeof recommendation === 'string') return recommendation
+
+    if (recommendation && typeof recommendation === 'object') {
+      const priority = typeof recommendation.priority === 'string' ? recommendation.priority.trim() : ''
+      const action = typeof recommendation.action === 'string' ? recommendation.action.trim() : ''
+      const message = typeof recommendation.message === 'string' ? recommendation.message.trim() : ''
+
+      if (message && action && priority) return `[${priority.toUpperCase()}] ${action}: ${message}`
+      if (message && action) return `${action}: ${message}`
+      if (message) return message
+      if (action) return action
+      if (priority) return `Priority: ${priority}`
+    }
+
+    return 'Keep practicing this topic to improve your mastery.'
   }
 
   if (loading) {
@@ -170,6 +196,132 @@ export default function AnalyticsPage() {
           />
         </div>
 
+        {/* AI Profile & Forecast */}
+        {(studentProfile || forecast) && (
+          <div className="grid md:grid-cols-2 gap-6 mb-8">
+            {/* Student Profile */}
+            {studentProfile && (
+              <div className="bg-white dark:bg-neutral-800 rounded-2xl shadow-xl p-6 border border-neutral-200 dark:border-neutral-700">
+                <h2 className="text-xl font-bold text-neutral-900 dark:text-neutral-50 mb-4 flex items-center gap-2">
+                  <Brain className="h-6 w-6 text-primary-600" />
+                  AI Student Profile
+                </h2>
+                <div className="space-y-4">
+                  <div className="flex items-center gap-3">
+                    <span className="text-3xl">
+                      {studentProfile.persona === 'consistent_learner' ? '🎯' : studentProfile.persona === 'cramming_learner' ? '⚡' : studentProfile.persona === 'explorer' ? '🧭' : studentProfile.persona === 'topic_specialist' ? '🔬' : studentProfile.persona === 'at_risk' ? '⚠️' : studentProfile.persona === 'casual_learner' ? '🌿' : '📊'}
+                    </span>
+                    <div>
+                      <div className="text-lg font-bold text-neutral-900 dark:text-neutral-50 capitalize">
+                        {(studentProfile.persona || 'unknown').replace(/_/g, ' ')}
+                      </div>
+                      <div className="text-sm text-neutral-500 dark:text-neutral-400">Learning Persona</div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className={`p-3 rounded-xl border-2 ${
+                      studentProfile.engagementState === 'highly_engaged' ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800' :
+                      studentProfile.engagementState === 'active' ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800' :
+                      studentProfile.engagementState === 'declining' ? 'bg-yellow-50 dark:bg-yellow-900/20 border-yellow-200 dark:border-yellow-800' :
+                      'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800'
+                    }`}>
+                      <div className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 mb-1">Engagement</div>
+                      <div className="text-sm font-bold text-neutral-900 dark:text-neutral-50 capitalize">
+                        {(studentProfile.engagementState || 'unknown').replace(/_/g, ' ')}
+                      </div>
+                    </div>
+                    <div className={`p-3 rounded-xl border-2 ${
+                      (studentProfile.riskScore || 0) < 25 ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800' :
+                      (studentProfile.riskScore || 0) < 50 ? 'bg-yellow-50 dark:bg-yellow-900/20 border-yellow-200 dark:border-yellow-800' :
+                      'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800'
+                    }`}>
+                      <div className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 mb-1">Risk Score</div>
+                      <div className="text-sm font-bold text-neutral-900 dark:text-neutral-50">
+                        {Math.round(studentProfile.riskScore || 0)}%
+                      </div>
+                    </div>
+                  </div>
+                  {studentProfile.strongTopics?.length > 0 && (
+                    <div>
+                      <div className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 mb-2">Strong Topics</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {studentProfile.strongTopics.slice(0, 4).map((t, i) => (
+                          <span key={i} className="px-2.5 py-1 text-xs font-medium bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 rounded-lg">{t}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Performance Forecast */}
+            {forecast && (
+              <div className="bg-white dark:bg-neutral-800 rounded-2xl shadow-xl p-6 border border-neutral-200 dark:border-neutral-700">
+                <h2 className="text-xl font-bold text-neutral-900 dark:text-neutral-50 mb-4 flex items-center gap-2">
+                  <TrendingUp className="h-6 w-6 text-primary-600" />
+                  AI Performance Forecast
+                </h2>
+                <div className="space-y-4">
+                  {forecast.trend && (
+                    <div className={`flex items-center gap-3 p-3 rounded-xl ${
+                      forecast.trend === 'improving' ? 'bg-green-50 dark:bg-green-900/20' :
+                      forecast.trend === 'declining' ? 'bg-red-50 dark:bg-red-900/20' :
+                      'bg-neutral-50 dark:bg-neutral-700'
+                    }`}>
+                      {forecast.trend === 'improving' ? <TrendingUp className="h-5 w-5 text-green-600" /> :
+                       forecast.trend === 'declining' ? <TrendingDown className="h-5 w-5 text-red-600" /> :
+                       <Activity className="h-5 w-5 text-neutral-500" />}
+                      <span className="text-sm font-bold text-neutral-900 dark:text-neutral-50 capitalize">
+                        {forecast.trend} trend
+                      </span>
+                    </div>
+                  )}
+                  {typeof forecast.momentum === 'number' && (
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">Momentum</span>
+                        <span className={`text-sm font-bold ${
+                          forecast.momentum > 0 ? 'text-green-600 dark:text-green-400' :
+                          forecast.momentum < 0 ? 'text-red-600 dark:text-red-400' :
+                          'text-neutral-600 dark:text-neutral-400'
+                        }`}>{forecast.momentum > 0 ? '+' : ''}{Math.round(forecast.momentum)}</span>
+                      </div>
+                      <div className="w-full bg-neutral-200 dark:bg-neutral-700 rounded-full h-2 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-700 ${
+                            forecast.momentum >= 0 ? 'bg-gradient-to-r from-green-500 to-emerald-500' : 'bg-gradient-to-r from-red-500 to-orange-500'
+                          }`}
+                          style={{ width: `${Math.min(100, Math.abs(forecast.momentum))}%`, marginLeft: forecast.momentum < 0 ? 'auto' : undefined }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  {forecast.predictions?.length > 0 && (
+                    <div>
+                      <div className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 mb-2">Next Sessions Predicted</div>
+                      <div className="flex gap-2">
+                        {forecast.predictions.slice(0, 5).map((p, i) => (
+                          <div key={i} className="flex-1 text-center p-2 bg-primary-50 dark:bg-primary-900/20 rounded-lg border border-primary-200 dark:border-primary-800">
+                            <div className="text-xs text-neutral-500 dark:text-neutral-400">#{i + 1}</div>
+                            <div className="text-sm font-bold text-primary-700 dark:text-primary-300">{Math.round(p.predicted || p)}%</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {forecast.predictedLevelUp && (
+                    <div className="p-3 bg-accent-50 dark:bg-accent-900/20 rounded-xl border border-accent-200 dark:border-accent-800">
+                      <div className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">Predicted Level Up</div>
+                      <div className="text-sm font-bold text-accent-700 dark:text-accent-300">{forecast.predictedLevelUp}</div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Performance Overview */}
         <div className="grid md:grid-cols-3 gap-6 mb-8">
           {/* Performance Score Card */}
@@ -199,6 +351,53 @@ export default function AnalyticsPage() {
           </h2>
           <TopicMastery topics={analytics?.topics || []} />
         </div>
+
+        {/* ML Weak Topics */}
+        {weakTopics && weakTopics.length > 0 && (
+          <div className="bg-white dark:bg-neutral-800 rounded-2xl shadow-xl p-6 mb-8 border border-neutral-200 dark:border-neutral-700">
+            <h2 className="text-xl font-bold text-neutral-900 dark:text-neutral-50 mb-6 flex items-center gap-2">
+              <AlertTriangle className="h-6 w-6 text-amber-500" />
+              AI-Detected Weak Areas
+            </h2>
+            <div className="grid md:grid-cols-2 gap-4">
+              {weakTopics.slice(0, 6).map((wt, idx) => (
+                <div
+                  key={idx}
+                  className={`p-4 rounded-xl border-2 ${
+                    wt.severity === 'critical' ? 'bg-red-50 dark:bg-red-900/10 border-red-200 dark:border-red-800' :
+                    wt.severity === 'moderate' ? 'bg-yellow-50 dark:bg-yellow-900/10 border-yellow-200 dark:border-yellow-800' :
+                    'bg-blue-50 dark:bg-blue-900/10 border-blue-200 dark:border-blue-800'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    <h3 className="font-bold text-neutral-900 dark:text-neutral-50 text-sm">{wt.topic}</h3>
+                    <span className={`px-2 py-0.5 text-xs font-bold rounded-full ${
+                      wt.severity === 'critical' ? 'bg-red-200 dark:bg-red-800 text-red-800 dark:text-red-200' :
+                      wt.severity === 'moderate' ? 'bg-yellow-200 dark:bg-yellow-800 text-yellow-800 dark:text-yellow-200' :
+                      'bg-blue-200 dark:bg-blue-800 text-blue-800 dark:text-blue-200'
+                    }`}>
+                      {wt.severity}
+                    </span>
+                  </div>
+                  {wt.signals && wt.signals.length > 0 && (
+                    <div className="flex flex-wrap gap-1 mb-2">
+                      {wt.signals.slice(0, 3).map((sig, si) => (
+                        <span key={si} className="text-[10px] px-1.5 py-0.5 bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-400 rounded">
+                          {sig}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {wt.recommendations && wt.recommendations.length > 0 && (
+                    <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                      💡 {formatRecommendationText(wt.recommendations[0])}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Study Activity & Insights */}
         <div className="grid md:grid-cols-2 gap-6 mb-8">
@@ -533,6 +732,33 @@ function ActivityHeatmap({ data }) {
 
 // Quick Insights Component
 function QuickInsights({ insights, stats }) {
+  const formatInsightText = (insight, fallbackText) => {
+    if (typeof insight === 'string') return insight
+
+    if (insight && typeof insight === 'object') {
+      const priority = typeof insight.priority === 'string' ? insight.priority.trim() : ''
+      const action = typeof insight.action === 'string' ? insight.action.trim() : ''
+      const message = typeof insight.message === 'string' ? insight.message.trim() : ''
+
+      if (message && action && priority) {
+        return `[${priority.toUpperCase()}] ${action}: ${message}`
+      }
+
+      if (message && action) {
+        return `${action}: ${message}`
+      }
+
+      if (message) return message
+      if (action) return action
+
+      if (priority) {
+        return `Priority: ${priority}`
+      }
+    }
+
+    return fallbackText
+  }
+
   const defaultInsights = [
     {
       icon: <TrendingUp className="h-5 w-5" />,
@@ -558,10 +784,10 @@ function QuickInsights({ insights, stats }) {
     }
   ]
 
-  const displayInsights = insights && insights.length > 0 
-    ? insights.slice(0, 3).map((text, idx) => ({
+  const displayInsights = insights && insights.length > 0
+    ? insights.slice(0, 3).map((item, idx) => ({
         ...defaultInsights[idx],
-        text
+        text: formatInsightText(item, defaultInsights[idx].text)
       }))
     : defaultInsights
 

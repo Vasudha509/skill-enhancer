@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { MessageCircle, X, Send, Loader2, Sparkles, Bot, User } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
-import axios from 'axios'
+import api from '../services/api'
 
 export default function Chatbot() {
   const { user } = useAuth()
@@ -43,7 +43,7 @@ export default function Chatbot() {
     try {
       console.log('🤖 Sending message to chatbot:', inputMessage)
       
-      const response = await axios.post('http://localhost:3001/api/chatbot/ask', {
+      const response = await api.post('/api/chatbot/ask', {
         studentId: user.studentId,
         question: inputMessage
       }, {

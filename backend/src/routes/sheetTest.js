@@ -1,4 +1,4 @@
-// ...existing code...
+﻿// ...existing code...
 const express = require('express');
 const router = express.Router();
 const { readRange, appendRow } = require('../services/googleSheets');
@@ -10,7 +10,7 @@ router.get('/test', async (req, res) => {
     res.json({ ok: true, rows });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ ok: false, error: err.message });
+    res.status(500).json({ ok: false, error: 'Internal server error' });
   }
 });
 
@@ -24,7 +24,7 @@ router.post('/append', async (req, res) => {
     res.json({ ok: true, result });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ ok: false, error: err.message });
+    res.status(500).json({ ok: false, error: 'Internal server error' });
   }
 });
 

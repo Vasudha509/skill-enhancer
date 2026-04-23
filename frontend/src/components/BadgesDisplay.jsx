@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
-import axios from 'axios'
+import api from '../services/api'
 import { Award, Lock } from 'lucide-react'
 
 const ALL_BADGES = [
@@ -27,7 +27,7 @@ export default function BadgesDisplay() {
 
   const fetchBadges = async () => {
     try {
-      const response = await axios.get(`http://localhost:3001/api/gamification/badges/${user.studentId}`)
+      const response = await api.get(`/api/gamification/badges/${user.studentId}`)
       
       if (response.data.ok) {
         setBadges(response.data.badges)

@@ -1,0 +1,106 @@
+{
+  "targetUrl": "http://localhost:3001",
+  "healthUrl": "http://localhost:3001/health",
+  "startedAt": "2026-04-02T19:58:19.792Z",
+  "endedAt": "2026-04-02T19:59:07.879Z",
+  "passed": true,
+  "note": "non2xx values are reported for visibility and can include rate-limit responses; pass/fail focuses on latency and transport errors.",
+  "scenarios": [
+    {
+      "name": "load",
+      "description": "Moderate sustained load",
+      "options": {
+        "connections": 20,
+        "duration": 10,
+        "pipelining": 1
+      },
+      "thresholds": {
+        "avgLatencyMs": 180,
+        "p95LatencyMs": 320,
+        "transportErrors": 0
+      },
+      "metrics": {
+        "requestCount": 30416,
+        "avgRequestsPerSec": 3042,
+        "avgLatencyMs": 6.09,
+        "p95LatencyMs": 0,
+        "p99LatencyMs": 31,
+        "avgThroughputBytesPerSec": 1309209.61,
+        "non2xx": 30217,
+        "transportErrors": 0
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": {
+          "avgLatencyMs": true,
+          "p95LatencyMs": true,
+          "transportErrors": true
+        }
+      }
+    },
+    {
+      "name": "spike",
+      "description": "Short high-concurrency burst",
+      "options": {
+        "connections": 80,
+        "duration": 8,
+        "pipelining": 1
+      },
+      "thresholds": {
+        "avgLatencyMs": 320,
+        "p95LatencyMs": 550,
+        "transportErrors": 0
+      },
+      "metrics": {
+        "requestCount": 26487,
+        "avgRequestsPerSec": 3311.5,
+        "avgLatencyMs": 23.65,
+        "p95LatencyMs": 0,
+        "p99LatencyMs": 67,
+        "avgThroughputBytesPerSec": 1423872,
+        "non2xx": 26487,
+        "transportErrors": 0
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": {
+          "avgLatencyMs": true,
+          "p95LatencyMs": true,
+          "transportErrors": true
+        }
+      }
+    },
+    {
+      "name": "soak",
+      "description": "Longer low-intensity endurance run",
+      "options": {
+        "connections": 12,
+        "duration": 30,
+        "pipelining": 1
+      },
+      "thresholds": {
+        "avgLatencyMs": 220,
+        "p95LatencyMs": 400,
+        "transportErrors": 0
+      },
+      "metrics": {
+        "requestCount": 102996,
+        "avgRequestsPerSec": 3433.67,
+        "avgLatencyMs": 3.01,
+        "p95LatencyMs": 0,
+        "p99LatencyMs": 13,
+        "avgThroughputBytesPerSec": 1476130.14,
+        "non2xx": 102996,
+        "transportErrors": 0
+      },
+      "evaluation": {
+        "passed": true,
+        "checks": {
+          "avgLatencyMs": true,
+          "p95LatencyMs": true,
+          "transportErrors": true
+        }
+      }
+    }
+  ]
+}

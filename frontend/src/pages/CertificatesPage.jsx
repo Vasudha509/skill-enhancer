@@ -1,6 +1,7 @@
+﻿import toast from 'react-hot-toast'
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
-import axios from 'axios'
+import api from '../services/api'
 import {
   Award,
   Download,
@@ -37,8 +38,8 @@ export default function CertificatesPage() {
       setLoading(true)
       console.log('🏆 Fetching earned certificates...')
 
-      const response = await axios.get(
-        `http://localhost:3001/api/certificates/student/${user.studentId}`
+      const response = await api.get(
+        `/api/certificates/student/${user.studentId}`
       )
 
       if (response.data.ok) {
@@ -57,8 +58,8 @@ export default function CertificatesPage() {
     try {
       console.log('📋 Fetching available certificates...')
 
-      const response = await axios.get(
-        `http://localhost:3001/api/certificates/available/${user.studentId}`
+      const response = await api.get(
+        `/api/certificates/available/${user.studentId}`
       )
 
       if (response.data.ok) {
@@ -76,8 +77,8 @@ export default function CertificatesPage() {
       setGenerating(true)
       console.log('🎨 Generating certificate:', certType)
 
-      const response = await axios.post(
-        'http://localhost:3001/api/certificates/generate',
+      const response = await api.post(
+        '/api/certificates/generate',
         {
           studentId: user.studentId,
           certificateType: certType
@@ -86,16 +87,16 @@ export default function CertificatesPage() {
 
       if (response.data.ok) {
         console.log('✅ Certificate generated!')
-        alert('🎉 Certificate generated successfully!')
+        toast.success('🎉 Certificate generated successfully!')
         fetchCertificates()
         fetchAvailableCertificates()
       } else {
-        alert('Failed to generate certificate: ' + response.data.error)
+        toast.success('Failed to generate certificate: ' + response.data.error)
       }
 
     } catch (err) {
       console.error('❌ Error generating certificate:', err)
-      alert('Error generating certificate. Please try again.')
+      toast.success('Error generating certificate. Please try again.')
     } finally {
       setGenerating(false)
     }
@@ -105,8 +106,8 @@ export default function CertificatesPage() {
     try {
       console.log('📥 Downloading certificate:', certId)
 
-      const response = await axios.get(
-        `http://localhost:3001/api/certificates/download/${certId}`,
+      const response = await api.get(
+        `/api/certificates/download/${certId}`,
         { responseType: 'blob' }
       )
 
@@ -123,7 +124,7 @@ export default function CertificatesPage() {
 
     } catch (err) {
       console.error('❌ Error downloading certificate:', err)
-      alert('Download feature coming soon! Certificate will be available as PDF.')
+      toast.success('Download feature coming soon! Certificate will be available as PDF.')
     }
   }
 
@@ -139,7 +140,7 @@ export default function CertificatesPage() {
     } else {
       // Fallback: Copy to clipboard
       navigator.clipboard.writeText(shareText)
-      alert('Certificate link copied to clipboard!')
+      toast.success('Certificate link copied to clipboard!')
     }
   }
 

@@ -1,7 +1,9 @@
-import { useState, useEffect } from 'react'
+﻿import toast from 'react-hot-toast'
+import React, { useState, useEffect, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom'
-import axios from 'axios'
+import api from '../services/api'
+import telemetry from '../services/telemetry'
 import {
   Brain,
   Zap,
@@ -32,15 +34,25 @@ export default function QuizPage() {
   const location = useLocation()
   const [searchParams] = useSearchParams()
   
-  // Get quiz parameters
-  const topic = searchParams.get('topic') || location.state?.topic || 'Python'
+  // Get quiz parameters — if no topic provided via params or state, redirect to selection
+  const topic = searchParams.get('topic') || location.state?.topic
   const difficulty = searchParams.get('difficulty') || location.state?.difficulty || 'medium'
   const templateId = searchParams.get('templateId') || location.state?.templateId
+
+  useEffect(() => {
+    if (!topic && !templateId) {
+      navigate('/quiz-selection', { replace: true })
+    }
+  }, [topic, templateId, navigate])
 
   // ✅ NEW: Question pool management
   const [questionPool, setQuestionPool] = useState([])
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0)
-  const [poolLoading, setPoolLoading] = useState(false)
+  const [poolLoading, setPoolLoading] = useState(true)
+  const [isInitializing, setIsInitializing] = useState(false)
+  const [isFetchingMore, setIsFetchingMore] = useState(false)
+  const seenQuestionsRef = useRef([])
+  const PRE_FETCH_THRESHOLD = 2  // Pre-fetch when 2 questions remain in pool
 
   // Quiz state
   const [currentQuestion, setCurrentQuestion] = useState(null)
@@ -68,25 +80,29 @@ export default function QuizPage() {
 
   // ✅ LOCAL STORAGE KEY
   const STORAGE_KEY = `quiz_pool_${user?.studentId}_${topic}_${difficulty}`
-  const BATCH_SIZE = 50
+  const BATCH_SIZE = 10
 
   // Initialize
   useEffect(() => {
     if (user?.studentId) {
       fetchStudentLevel()
     }
+    // This effect intentionally runs on auth/user changes to bootstrap quiz state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user])
 
   useEffect(() => {
     if (studentLevel && user?.studentId) {
       initializeQuiz()
     }
+    // This effect intentionally runs when studentLevel/user are ready.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [studentLevel, user])
 
   const fetchStudentLevel = async () => {
     try {
-      const response = await axios.get(
-        `http://localhost:3001/api/gamification/student/${user.studentId}`
+      const response = await api.get(
+        `/api/gamification/student/${user.studentId}`
       )
       if (response.data.ok && response.data.gamification) {
         setStudentLevel(response.data.gamification.currentLevel || 3)
@@ -124,6 +140,8 @@ export default function QuizPage() {
           setQuestionPool(parsedData.questions)
           setCurrentQuestionIndex(parsedData.currentIndex)
           setCurrentQuestion(parsedData.questions[parsedData.currentIndex])
+          // Track all questions from storage as seen (for deduplication)
+          trackSeenQuestions(parsedData.questions)
           setPoolLoading(false)
           setIsInitializing(false);  // ✅ RESET FLAG
           return
@@ -136,6 +154,9 @@ export default function QuizPage() {
       // No valid stored pool, fetch new questions
       await loadQuestionPool()
 
+      // ─── AI Telemetry: Track quiz start ───────────────────
+      telemetry.trackQuizStart(topic, difficulty)
+
     } catch (err) {
       console.error('❌ Error initializing quiz:', err)
       setPoolLoading(false)
@@ -144,23 +165,29 @@ export default function QuizPage() {
     }
   }
 
-  // ✅ NEW: Load question pool (50 questions)
+// Track seen questions for deduplication
+  const trackSeenQuestions = (questions) => {
+    const newSeen = questions.map(q => q.question)
+    seenQuestionsRef.current = [...new Set([...seenQuestionsRef.current, ...newSeen])]
+  }
+
+  // Load question pool (initial load)
   const loadQuestionPool = async () => {
     try {
       setPoolLoading(true)
-      console.log(`🎯 Loading ${BATCH_SIZE} questions...`)
+      console.log(`Loading ${BATCH_SIZE} questions...`)
 
       let response
 
       if (templateId) {
         // Load from template
-        response = await axios.get(
-          `http://localhost:3001/api/quiz-templates/${templateId}/questions`
+        response = await api.get(
+          `/api/quiz-templates/${templateId}/questions`
         )
         
         if (response.data.ok && response.data.questions.length > 0) {
           const questions = response.data.questions
-          // If template has less than 50, repeat and shuffle
+          // If template has less than needed, repeat and shuffle
           const expandedQuestions = []
           while (expandedQuestions.length < BATCH_SIZE) {
             expandedQuestions.push(...questions)
@@ -170,6 +197,7 @@ export default function QuizPage() {
           setQuestionPool(finalQuestions)
           setCurrentQuestionIndex(0)
           setCurrentQuestion(finalQuestions[0])
+          trackSeenQuestions(finalQuestions)
           
           // Save to local storage
           saveToLocalStorage(finalQuestions, 0)
@@ -178,11 +206,12 @@ export default function QuizPage() {
         }
       } else {
         // Generate batch with AI
-        response = await axios.post('http://localhost:3001/api/quiz/generate-batch', {
+        response = await api.post('/api/quiz/generate-batch', {
           topic,
           difficulty,
           count: BATCH_SIZE,
-          studentLevel
+          studentLevel,
+          excludeQuestions: seenQuestionsRef.current
         })
 
         if (response.data.ok && response.data.questions.length > 0) {
@@ -190,11 +219,12 @@ export default function QuizPage() {
           setQuestionPool(questions)
           setCurrentQuestionIndex(0)
           setCurrentQuestion(questions[0])
+          trackSeenQuestions(questions)
           
           // Save to local storage
           saveToLocalStorage(questions, 0)
           
-          console.log(`✅ Generated ${questions.length} questions ${response.data.usingFallback ? '(fallback)' : '(AI)'}`)
+          console.log(`✅ Generated ${questions.length} questions ${response.data.usingFallback ? '(fallback)' : '(AI)'}`) 
           
           if (response.data.usingFallback) {
             console.log('ℹ️ Using pre-made questions (API limit reached)')
@@ -204,9 +234,45 @@ export default function QuizPage() {
 
     } catch (err) {
       console.error('❌ Error loading question pool:', err)
-      alert('Failed to load questions. Please try again.')
+      toast.success('Failed to load questions. Please try again.')
     } finally {
       setPoolLoading(false)
+    }
+  }
+
+  // ✅ PRE-FETCH: Load next batch and append to pool (called in background)
+  const prefetchNextBatch = async () => {
+    if (isFetchingMore || templateId) return
+    
+    try {
+      setIsFetchingMore(true)
+      console.log('🔄 Pre-fetching next batch of questions...')
+
+      const response = await api.post('/api/quiz/generate-batch', {
+        topic,
+        difficulty,
+        count: BATCH_SIZE,
+        studentLevel,
+        excludeQuestions: seenQuestionsRef.current
+      })
+
+      if (response.data.ok && response.data.questions.length > 0) {
+        const newQuestions = response.data.questions
+        trackSeenQuestions(newQuestions)
+
+        setQuestionPool(prev => {
+          const updatedPool = [...prev, ...newQuestions]
+          // Update local storage with expanded pool
+          saveToLocalStorage(updatedPool, currentQuestionIndex)
+          return updatedPool
+        })
+
+        console.log(`✅ Pre-fetched ${newQuestions.length} new questions. Pool now has more questions available.`)
+      }
+    } catch (err) {
+      console.error('⚠️ Pre-fetch failed (will retry on next question):', err)
+    } finally {
+      setIsFetchingMore(false)
     }
   }
 
@@ -222,11 +288,11 @@ export default function QuizPage() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
   }
 
-  // ✅ UPDATED: Load next question from pool
+  // ✅ UPDATED: Load next question from pool with pre-fetching
   const loadNextQuestion = async () => {
     const nextIndex = currentQuestionIndex + 1
 
-    // Check if we need to load a new batch
+    // Check if we need to load a new batch (pool fully exhausted)
     if (nextIndex >= questionPool.length) {
       console.log('📦 Question pool exhausted, loading new batch...')
       await loadQuestionPool()
@@ -242,7 +308,14 @@ export default function QuizPage() {
     // Update local storage
     saveToLocalStorage(questionPool, nextIndex)
 
-    console.log(`✅ Question ${nextIndex + 1}/${questionPool.length} (${questionPool.length - nextIndex - 1} remaining in pool)`)
+    const remainingInPool = questionPool.length - nextIndex - 1
+    console.log(`✅ Question ${nextIndex + 1}/${questionPool.length} (${remainingInPool} remaining in pool)`)
+
+    // ✅ PRE-FETCH: When only PRE_FETCH_THRESHOLD questions remain, fetch next batch in background
+    if (remainingInPool <= PRE_FETCH_THRESHOLD && !isFetchingMore) {
+      console.log(`📡 Only ${remainingInPool} questions left in pool, pre-fetching next batch...`)
+      prefetchNextBatch()
+    }
   }
 
   const handleAnswerSelect = async (answerIndex) => {
@@ -283,6 +356,9 @@ export default function QuizPage() {
       streak: newStreak
     })
 
+    // ─── AI Telemetry: Track question answer ────────────────
+    telemetry.trackQuestionAnswer(topic, correct, 0)
+
     // Show explanation
     setTimeout(() => {
       setShowExplanation(true)
@@ -290,7 +366,7 @@ export default function QuizPage() {
 
     // Save to backend
     try {
-      await axios.post('http://localhost:3001/api/quiz/submit', {
+      await api.post('/api/quiz/submit', {
         studentId: user.studentId,
         topic,
         questions: [currentQuestion],
@@ -333,8 +409,8 @@ export default function QuizPage() {
     })
 
     try {
-      const sessionResponse = await axios.post(
-        'http://localhost:3001/api/quiz/submit-session',
+      const sessionResponse = await api.post(
+        '/api/quiz/submit-session',
         {
           studentId: user.studentId,
           topic,
@@ -357,6 +433,9 @@ export default function QuizPage() {
       // ✅ Clear local storage after stopping
       localStorage.removeItem(STORAGE_KEY)
       console.log('🗑️ Local storage cleared')
+
+      // ─── AI Telemetry: Track quiz completion ──────────────
+      telemetry.trackQuizComplete(topic, finalScore, timeSpent)
       
     } catch (err) {
       console.error('⚠️ Failed to save session:', err)
@@ -476,7 +555,7 @@ export default function QuizPage() {
         <div className="text-center">
           <Loader className="h-12 w-12 text-primary-600 animate-spin mx-auto mb-4" />
           <p className="text-lg text-neutral-600 dark:text-neutral-400">
-            {poolLoading ? `Generating ${BATCH_SIZE} questions...` : 'Loading your quiz...'}
+            {poolLoading ? 'Preparing your quiz...' : 'Loading your quiz...'}
           </p>
           <p className="text-sm text-neutral-500 dark:text-neutral-500 mt-2">
             This will take just a moment
@@ -1064,7 +1143,7 @@ function ResultsScreen({
   )
 }
 
-function StatItem({ icon: Icon, label, value, color }) {
+function StatItem({ icon, label, value, color }) {
   const colorClasses = {
     neutral: 'text-neutral-600 dark:text-neutral-400',
     green: 'text-green-600',
@@ -1074,7 +1153,7 @@ function StatItem({ icon: Icon, label, value, color }) {
 
   return (
     <div className="flex items-center gap-3 p-3 bg-neutral-50 dark:bg-neutral-900/50 rounded-xl">
-      <Icon className={`h-5 w-5 ${colorClasses[color]}`} />
+      {React.createElement(icon, { className: `h-5 w-5 ${colorClasses[color]}` })}
       <div className="flex-1">
         <div className="text-sm text-neutral-600 dark:text-neutral-400">{label}</div>
         <div className="text-xl font-bold text-neutral-900 dark:text-neutral-50">{value}</div>

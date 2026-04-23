@@ -1,7 +1,8 @@
+﻿import toast from 'react-hot-toast'
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useSearchParams, useLocation, useNavigate } from 'react-router-dom'
-import axios from 'axios'
+import api from '../services/api'
 import { 
   BookOpen, 
   Loader, 
@@ -58,7 +59,7 @@ export default function LearningPage() {
     setContent(null)
 
     try {
-      const response = await axios.post('http://localhost:3001/api/learning/generate', {
+      const response = await api.post('/api/learning/generate', {
         topic: topicValue,
         difficulty: difficultyValue,
         studentId: user.studentId
@@ -92,8 +93,8 @@ export default function LearningPage() {
     try {
       console.log('✅ Marking topic complete after learning:', pathContext.topic)
       
-      const response = await axios.post(
-        'http://localhost:3001/api/learning-path/complete-topic',
+      const response = await api.post(
+        '/api/learning-path/complete-topic',
         {
           studentId: user.studentId,
           pathId: pathContext.pathId,
@@ -112,7 +113,7 @@ export default function LearningPage() {
       }
     } catch (err) {
       console.error('❌ Error completing topic:', err)
-      alert('Failed to mark topic complete')
+      toast.success('Failed to mark topic complete')
     }
   }
 

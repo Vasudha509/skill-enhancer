@@ -1,342 +1,139 @@
-const express = require('express');
+﻿const express = require('express');
 const router = express.Router();
-const { appendRow, readRange, updateRow } = require('../services/googleSheets');
+const StudyGroup = require('../models/StudyGroup');
+const Discussion = require('../models/Discussion');
 
-// Get all public study groups
+// GET /api/study-groups/all
 router.get('/all', async (req, res) => {
   try {
-    console.log('📚 Fetching all study groups');
-    
-    const groups = await readRange('StudyGroups!A2:I');
-    
-    // ✅ Handle empty results
-    if (!groups || groups.length === 0) {
-      return res.json({
-        ok: true,
-        groups: []
-      });
-    }
-    
-    const activeGroups = groups
-      .filter(row => row && (row[7] === 'true' || row[7] === true || row[7] === 'TRUE')) // ✅ Handle different boolean formats
-      .map(row => ({
-        groupId: row[0],
-        name: row[1],
-        groupName: row[1],
-        createdBy: row[2],
-        description: row[3] || '',
-        topic: row[4] || '',
-        maxMembers: parseInt(row[5]) || 10,
-        memberCount: parseInt(row[6]) || 0,
-        isPublic: row[7],
-        createdAt: row[8],
-        createdDate: row[8],
-        activeToday: false
-      }));
-    
-    console.log(`✅ Found ${activeGroups.length} public groups`);
-    
+    const groups = await StudyGroup.find({ isPublic: true }).lean();
     res.json({
       ok: true,
-      groups: activeGroups
+      groups: groups.map((g) => ({
+        groupId: g.groupId, name: g.name, groupName: g.name,
+        createdBy: g.createdBy, description: g.description, topic: g.topic,
+        maxMembers: g.maxMembers, memberCount: g.members.length,
+        isPublic: g.isPublic, createdAt: g.createdAt, activeToday: false,
+      })),
     });
   } catch (err) {
-    console.error('❌ Error fetching study groups:', err);
-    res.status(500).json({ 
-      ok: false, 
-      error: err.message,
-      groups: [] // ✅ Always return groups array
-    });
+    console.error('âŒ Error fetching study groups:', err);
+    res.status(500).json({ ok: false, error: 'Internal server error', groups: [] });
   }
 });
 
-// Get student's study groups
+// GET /api/study-groups/student/:studentId
 router.get('/student/:studentId', async (req, res) => {
   try {
     const { studentId } = req.params;
-    
-    console.log('📚 Fetching study groups for:', studentId);
-    
-    const members = await readRange('GroupMembers!A2:E');
-    const groups = await readRange('StudyGroups!A2:I');
-    
-    // ✅ Handle empty results
-    if (!members || members.length === 0) {
-      return res.json({
-        ok: true,
-        groups: []
-      });
-    }
-    
-    if (!groups || groups.length === 0) {
-      return res.json({
-        ok: true,
-        groups: []
-      });
-    }
-    
-    const studentGroups = members
-      .filter(row => row && row[2] === studentId) // ✅ Check row exists
-      .map(memberRow => {
-        const group = groups.find(g => g && g[0] === memberRow[1]); // ✅ Check g exists
-        if (!group) return null;
-        
-        return {
-          groupId: group[0],
-          name: group[1],
-          groupName: group[1],
-          description: group[3] || '',
-          topic: group[4] || '',
-          maxMembers: parseInt(group[5]) || 10,
-          memberCount: parseInt(group[6]) || 0,
-          isPublic: group[7],
-          role: memberRow[3],
-          joinedDate: memberRow[4],
-          createdAt: group[8],
-          activeToday: false
-        };
-      })
-      .filter(g => g !== null);
-    
-    console.log(`✅ Found ${studentGroups.length} groups for student`);
-    
+    const groups = await StudyGroup.find({ 'members.studentId': studentId }).lean();
     res.json({
       ok: true,
-      groups: studentGroups
+      groups: groups.map((g) => {
+        const mem = g.members.find((m) => m.studentId === studentId);
+        return {
+          groupId: g.groupId, name: g.name, groupName: g.name,
+          description: g.description, topic: g.topic,
+          maxMembers: g.maxMembers, memberCount: g.members.length,
+          isPublic: g.isPublic, role: mem?.role || 'member',
+          joinedDate: mem?.joinedDate, createdAt: g.createdAt, activeToday: false,
+        };
+      }),
     });
   } catch (err) {
-    console.error('❌ Error fetching student groups:', err);
-    res.status(500).json({ 
-      ok: false, 
-      error: err.message,
-      groups: [] // ✅ Always return groups array
-    });
+    console.error('âŒ Error fetching student groups:', err);
+    res.status(500).json({ ok: false, error: 'Internal server error', groups: [] });
   }
 });
 
-// Create new study group
+// POST /api/study-groups/create
 router.post('/create', async (req, res) => {
   try {
     const { studentId, groupName, description, topic, maxMembers, isPublic } = req.body;
-    
-    if (!studentId || !groupName) {
-      return res.status(400).json({
-        ok: false,
-        error: 'studentId and groupName are required'
-      });
-    }
-    
-    console.log('📚 Creating study group:', groupName);
-    
-    const groupId = `grp_${Date.now()}`;
-    const today = new Date().toISOString().split('T')[0];
-    
-    // Create group with all fields
-    await appendRow('StudyGroups', [
-      groupId,
-      groupName,
-      studentId, // createdBy
-      description || '',
-      topic || '',
-      maxMembers || 10,
-      1, // initial member count
-      isPublic !== false, // default to true if not specified
-      today
-    ]);
-    
-    // Add creator as admin member
-    const memberId = `mem_${Date.now()}`;
-    await appendRow('GroupMembers', [
-      memberId,
-      groupId,
-      studentId,
-      'admin',
-      today
-    ]);
-    
-    console.log('✅ Study group created:', groupId);
-    
-    res.json({
-      ok: true,
-      groupId,
-      message: 'Study group created successfully'
+    if (!studentId || !groupName) return res.status(400).json({ ok: false, error: 'studentId and groupName are required' });
+
+    const group = await StudyGroup.create({
+      groupId: `grp_${Date.now()}`,
+      name: groupName, createdBy: studentId,
+      description: description || '', topic: topic || '',
+      maxMembers: maxMembers || 10,
+      isPublic: isPublic !== false,
+      members: [{ studentId, role: 'admin', joinedDate: new Date().toISOString().split('T')[0] }],
     });
+
+    res.json({ ok: true, groupId: group.groupId, message: 'Study group created successfully' });
   } catch (err) {
-    console.error('❌ Error creating study group:', err);
-    res.status(500).json({ ok: false, error: err.message });
+    console.error('âŒ Error creating study group:', err);
+    res.status(500).json({ ok: false, error: 'Internal server error' });
   }
 });
 
-// Join study group
+// POST /api/study-groups/join
 router.post('/join', async (req, res) => {
   try {
     const { studentId, groupId } = req.body;
-    
-    if (!studentId || !groupId) {
-      return res.status(400).json({
-        ok: false,
-        error: 'studentId and groupId are required'
-      });
+    if (!studentId || !groupId) return res.status(400).json({ ok: false, error: 'studentId and groupId are required' });
+
+    const group = await StudyGroup.findOne({ groupId });
+    if (!group) return res.status(404).json({ ok: false, error: 'Group not found' });
+
+    if (group.members.some((m) => m.studentId === studentId)) {
+      return res.status(400).json({ ok: false, error: 'Already a member of this group' });
     }
-    
-    console.log(`📚 Student ${studentId} joining group ${groupId}`);
-    
-    // Check if already a member
-    const members = await readRange('GroupMembers!A2:E');
-    const alreadyMember = members.find(row => 
-      row[1] === groupId && row[2] === studentId
-    );
-    
-    if (alreadyMember) {
-      return res.status(400).json({
-        ok: false,
-        error: 'Already a member of this group'
-      });
-    }
-    
-    // Add as member
-    const memberId = `mem_${Date.now()}`;
-    const today = new Date().toISOString().split('T')[0];
-    
-    await appendRow('GroupMembers', [
-      memberId,
-      groupId,
-      studentId,
-      'member',
-      today
-    ]);
-    
-    // Update member count
-    const groups = await readRange('StudyGroups!A2:G');
-    const groupIndex = groups.findIndex(row => row[0] === groupId);
-    
-    if (groupIndex !== -1) {
-      const group = groups[groupIndex];
-      const newCount = (parseInt(group[4]) || 0) + 1;
-      
-      await updateRow('StudyGroups', groupIndex + 2, [
-        group[0],
-        group[1],
-        group[2],
-        group[3],
-        newCount,
-        group[5],
-        group[6]
-      ]);
-    }
-    
-    console.log('✅ Joined study group successfully');
-    
-    res.json({
-      ok: true,
-      message: 'Joined study group successfully'
-    });
+
+    group.members.push({ studentId, role: 'member', joinedDate: new Date().toISOString().split('T')[0] });
+    await group.save();
+
+    res.json({ ok: true, message: 'Joined study group successfully' });
   } catch (err) {
-    console.error('❌ Error joining study group:', err);
-    res.status(500).json({ ok: false, error: err.message });
+    console.error('âŒ Error joining study group:', err);
+    res.status(500).json({ ok: false, error: 'Internal server error' });
   }
 });
 
-// Get group members
+// GET /api/study-groups/:groupId/members
 router.get('/:groupId/members', async (req, res) => {
   try {
-    const { groupId } = req.params;
-    
-    const members = await readRange('GroupMembers!A2:E');
-    const students = await readRange('Students!A2:F');
-    
-    const groupMembers = members
-      .filter(row => row[1] === groupId)
-      .map(memberRow => {
-        const student = students.find(s => s[0] === memberRow[2]);
-        
-        return {
-          studentId: memberRow[2],
-          name: student ? student[1] : 'Unknown',
-          email: student ? student[2] : '',
-          role: memberRow[3],
-          joinedDate: memberRow[4]
-        };
-      });
-    
-    res.json({
-      ok: true,
-      members: groupMembers
-    });
+    const group = await StudyGroup.findOne({ groupId: req.params.groupId }).lean();
+    if (!group) return res.status(404).json({ ok: false, error: 'Group not found' });
+
+    res.json({ ok: true, members: group.members });
   } catch (err) {
-    console.error('❌ Error fetching group members:', err);
-    res.status(500).json({ ok: false, error: err.message });
+    console.error('âŒ Error fetching group members:', err);
+    res.status(500).json({ ok: false, error: 'Internal server error' });
   }
 });
 
-// Post discussion message
+// POST /api/study-groups/discussion
 router.post('/discussion', async (req, res) => {
   try {
     const { groupId, studentId, message } = req.body;
-    
     if (!groupId || !studentId || !message) {
-      return res.status(400).json({
-        ok: false,
-        error: 'groupId, studentId, and message are required'
-      });
+      return res.status(400).json({ ok: false, error: 'groupId, studentId, and message are required' });
     }
-    
-    const discussionId = `disc_${Date.now()}`;
-    const timestamp = new Date().toISOString();
-    
-    await appendRow('GroupDiscussions', [
-      discussionId,
-      groupId,
-      studentId,
-      message,
-      timestamp,
-      0 // initial likes
-    ]);
-    
-    res.json({
-      ok: true,
-      discussionId,
-      message: 'Message posted successfully'
+
+    const disc = await Discussion.create({
+      discussionId: `disc_${Date.now()}`, groupId, studentId, message,
     });
+
+    res.json({ ok: true, discussionId: disc.discussionId, message: 'Message posted successfully' });
   } catch (err) {
-    console.error('❌ Error posting discussion:', err);
-    res.status(500).json({ ok: false, error: err.message });
+    console.error('âŒ Error posting discussion:', err);
+    res.status(500).json({ ok: false, error: 'Internal server error' });
   }
 });
 
-// Get group discussions
+// GET /api/study-groups/:groupId/discussions
 router.get('/:groupId/discussions', async (req, res) => {
   try {
-    const { groupId } = req.params;
     const limit = parseInt(req.query.limit) || 50;
-    
-    const discussions = await readRange('GroupDiscussions!A2:F');
-    const students = await readRange('Students!A2:F');
-    
-    const groupDiscussions = discussions
-      .filter(row => row[1] === groupId)
-      .map(row => {
-        const student = students.find(s => s[0] === row[2]);
-        
-        return {
-          discussionId: row[0],
-          studentId: row[2],
-          studentName: student ? student[1] : 'Unknown',
-          message: row[3],
-          timestamp: row[4],
-          likes: parseInt(row[5]) || 0
-        };
-      })
-      .slice(-limit)
-      .reverse();
-    
-    res.json({
-      ok: true,
-      discussions: groupDiscussions
-    });
+    const discussions = await Discussion.find({ groupId: req.params.groupId })
+      .sort({ createdAt: -1 }).limit(limit).lean();
+
+    res.json({ ok: true, discussions: discussions.reverse() });
   } catch (err) {
-    console.error('❌ Error fetching discussions:', err);
-    res.status(500).json({ ok: false, error: err.message });
+    console.error('âŒ Error fetching discussions:', err);
+    res.status(500).json({ ok: false, error: 'Internal server error' });
   }
 });
 

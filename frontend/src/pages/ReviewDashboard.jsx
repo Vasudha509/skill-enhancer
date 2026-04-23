@@ -1,7 +1,8 @@
+﻿import toast from 'react-hot-toast'
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useNavigate } from 'react-router-dom'
-import axios from 'axios'
+import api from '../services/api'
 import {
   RefreshCw,
   Calendar,
@@ -42,8 +43,8 @@ export default function ReviewDashboard() {
       setLoading(true)
       console.log('🧠 Fetching review schedule...')
 
-      const response = await axios.get(
-        `http://localhost:3001/api/spaced-repetition/schedule/${user.studentId}`
+      const response = await api.get(
+        `/api/spaced-repetition/schedule/${user.studentId}`
       )
 
       if (response.data.ok) {
@@ -70,8 +71,8 @@ export default function ReviewDashboard() {
     try {
       console.log('🎯 Starting review:', reviewId)
       
-      const response = await axios.get(
-        `http://localhost:3001/api/spaced-repetition/review/${reviewId}`
+      const response = await api.get(
+        `/api/spaced-repetition/review/${reviewId}`
       )
 
       if (response.data.ok && response.data.quiz) {
@@ -84,12 +85,12 @@ export default function ReviewDashboard() {
           } 
         })
       } else {
-        alert('Failed to load review quiz')
+        toast.success('Failed to load review quiz')
       }
 
     } catch (err) {
       console.error('❌ Error starting review:', err)
-      alert('Error loading review. Please try again.')
+      toast.success('Error loading review. Please try again.')
     }
   }
 
@@ -97,8 +98,8 @@ export default function ReviewDashboard() {
     try {
       console.log('✅ Completing review:', reviewId, 'Quality:', quality)
 
-      const response = await axios.post(
-        'http://localhost:3001/api/spaced-repetition/complete',
+      const response = await api.post(
+        '/api/spaced-repetition/complete',
         {
           reviewId,
           studentId: user.studentId,

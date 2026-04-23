@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
-import axios from 'axios'
+import api from '../services/api'
 import { Trophy, Star, TrendingUp, Zap } from 'lucide-react'
 
 export default function XPDisplay({ compact = false }) {
@@ -14,7 +14,7 @@ export default function XPDisplay({ compact = false }) {
 
   const fetchXPData = async () => {
     try {
-      const response = await axios.get(`http://localhost:3001/api/gamification/xp/${user.studentId}`)
+      const response = await api.get(`/api/gamification/xp/${user.studentId}`)
       
       if (response.data.ok) {
         setXpData(response.data)

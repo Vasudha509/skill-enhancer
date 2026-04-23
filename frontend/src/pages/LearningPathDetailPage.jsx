@@ -1,7 +1,8 @@
+﻿import toast from 'react-hot-toast'
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import axios from 'axios'
+import api from '../services/api'
 import {
   Target,
   BookOpen,
@@ -39,8 +40,8 @@ export default function LearningPathDetailPage() {
       setLoading(true)
       console.log('🎯 Fetching path details for:', id)
 
-      const response = await axios.get(
-        `http://localhost:3001/api/learning-path/path/${id}` // ✅ Use /path/ prefix
+      const response = await api.get(
+        `/api/learning-path/path/${id}` // ✅ Use /path/ prefix
       )
 
       console.log('📦 Response:', response.data)
@@ -66,8 +67,8 @@ export default function LearningPathDetailPage() {
       console.log('📍 Path ID:', id)
       console.log('📍 Student ID:', user.studentId)
 
-      const response = await axios.post(
-        'http://localhost:3001/api/learning-path/complete-topic',
+      const response = await api.post(
+        '/api/learning-path/complete-topic',
         {
           studentId: user.studentId,
           pathId: id,
@@ -90,15 +91,15 @@ export default function LearningPathDetailPage() {
         console.log('✅ Topic marked complete')
         
         // Optional: Show success toast/notification
-        alert(`✅ "${topicName}" marked as complete! +50 XP earned!`)
+        toast.error(`✅ "${topicName}" marked as complete! +50 XP earned!`)
       } else {
         console.log('❌ Failed to mark complete:', response.data.error)
-        alert('Failed to mark topic as complete. Please try again.')
+        toast.success('Failed to mark topic as complete. Please try again.')
       }
     } catch (err) {
       console.error('❌ Error completing topic:', err)
       console.error('❌ Error response:', err.response?.data)
-      alert('Error marking topic complete. Please check console.')
+      toast.success('Error marking topic complete. Please check console.')
     } finally {
       setCompletingTopic(null)
     }

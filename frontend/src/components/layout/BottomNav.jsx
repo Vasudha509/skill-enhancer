@@ -18,7 +18,7 @@ export default function BottomNav() {
 
   const navItems = [
     { name: 'Home', path: '/dashboard', icon: LayoutDashboard },
-    { name: 'Quiz', path: '/quiz', icon: Brain },
+    { name: 'Quiz', path: '/quiz-selection', icon: Brain },
     { name: 'Path', path: '/learning-path', icon: Target },
     { name: 'Insights', path: '/advanced-analytics', icon: TrendingUp },
     { name: 'Progress', path: '/progress-reports', icon: Award },

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
-import axios from 'axios'
+import api from '../services/api'
 import { Trophy, Medal, Award, Crown } from 'lucide-react'
 
 export default function Leaderboard() {
@@ -14,7 +14,7 @@ export default function Leaderboard() {
 
   const fetchLeaderboard = async () => {
     try {
-      const response = await axios.get('http://localhost:3001/api/gamification/leaderboard')
+      const response = await api.get('/api/gamification/leaderboard')
       
       if (response.data.ok) {
         setLeaderboard(response.data.leaderboard)

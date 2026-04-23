@@ -1,7 +1,8 @@
+﻿import toast from 'react-hot-toast'
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useNavigate } from 'react-router-dom'
-import axios from 'axios'
+import api from '../services/api'
 import SkillAssessment from '../components/SkillAssessment'
 import { 
   Target, 
@@ -36,7 +37,7 @@ export default function LearningPathPage() {
       setLoading(true)
       console.log('🎯 Fetching learning paths for:', user.studentId)
       
-      const response = await axios.get(`http://localhost:3001/api/learning-path/student/${user.studentId}`)
+      const response = await api.get(`/api/learning-path/student/${user.studentId}`)
       
       console.log('✅ Paths response:', response.data)
       setPaths(response.data.paths || [])
@@ -50,7 +51,7 @@ export default function LearningPathPage() {
   // ✅ UPDATE THIS FUNCTION
   const createLearningPath = async () => {
     if (!newPath.goal.trim()) {
-      alert('Please enter a learning goal')
+      toast.success('Please enter a learning goal')
       return
     }
 
@@ -58,7 +59,7 @@ export default function LearningPathPage() {
       setLoading(true)
       console.log('🚀 Creating learning path:', newPath)
 
-      const response = await axios.post('http://localhost:3001/api/learning-path/create', {
+      const response = await api.post('/api/learning-path/create', {
         studentId: user.studentId,
         goal: newPath.goal,
         currentLevel: newPath.currentLevel
@@ -67,16 +68,16 @@ export default function LearningPathPage() {
       console.log('✅ Path created:', response.data)
 
       if (response.data.ok) {
-        alert('✅ Learning path created successfully!')
+        toast.success('✅ Learning path created successfully!')
         setShowCreateModal(false)
         setNewPath({ goal: '', currentLevel: 'beginner' })
         fetchPaths() // Refresh paths
       } else {
-        alert('Failed to create path: ' + response.data.error)
+        toast.success('Failed to create path: ' + response.data.error)
       }
     } catch (error) {
       console.error('❌ Error creating path:', error)
-      alert('Error creating learning path. Please try again.')
+      toast.success('Error creating learning path. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -87,7 +88,7 @@ export default function LearningPathPage() {
     try {
       console.log('✅ Marking topic complete:', { pathId, topic })
       
-      const response = await axios.post('http://localhost:3001/api/learning-path/complete-topic', {
+      const response = await api.post('/api/learning-path/complete-topic', {
         studentId: user.studentId,
         pathId,
         topic

@@ -1,0 +1,14 @@
+# Environment variables
+.env
+.env.local
+
+# Google service account credentials
+google-credentials.json
+*-credentials.json
+*-service-account.json
+
+# Dependencies
+node_modules/
+
+# Logs
+*.log

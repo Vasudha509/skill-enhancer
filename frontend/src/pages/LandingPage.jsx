@@ -2,14 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
-import axios from 'axios';
+import api from '../services/api';
 
-const API_URL = 'http://localhost:3001/api';
 
-// ✅ Add timeout to axios requests
-const axiosWithTimeout = axios.create({
-  timeout: 5000 // 5 second timeout
-});
 
 export default function LandingPage() {
   const { user } = useAuth();
@@ -46,7 +41,7 @@ export default function LandingPage() {
       // Fetch Stats (Most Important)
       try {
         console.log('📊 Fetching stats...');
-        const statsRes = await axiosWithTimeout.get(`${API_URL}/gamification/student/${studentId}`);
+        const statsRes = await api.get(`/api/gamification/student/${studentId}`);
         statsData = statsRes.data;
         console.log('✅ Stats loaded:', statsData);
       } catch (err) {
@@ -61,7 +56,7 @@ export default function LandingPage() {
       // Fetch Quiz History (For Recommendations)
       try {
         console.log('📚 Fetching quiz history...');
-        const historyRes = await axiosWithTimeout.get(`${API_URL}/quiz/history/${studentId}`);
+        const historyRes = await api.get(`/api/quiz/history/${studentId}`);
         quizHistory = historyRes.data.quizzes || [];
         console.log('✅ Quiz history loaded:', quizHistory.length, 'quizzes');
       } catch (err) {
@@ -72,7 +67,8 @@ export default function LandingPage() {
       // Fetch Learning Paths (Optional)
       try {
         console.log('🎯 Fetching learning paths...');
-        const learningPathRes = await axiosWithTimeout.get(`${API_URL}/learning-path/student/${studentId}`);
+        const learningPathRes = await api.get(`/api/learning-path/student/${studentId}`);
+
         learningPaths = learningPathRes.data || [];
         console.log('✅ Learning paths loaded:', learningPaths.length, 'paths');
       } catch (err) {

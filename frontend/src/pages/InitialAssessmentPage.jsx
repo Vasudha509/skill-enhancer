@@ -1,7 +1,8 @@
+﻿import toast from 'react-hot-toast'
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useNavigate } from 'react-router-dom'
-import axios from 'axios'
+import api from '../services/api'
 import {
   Brain,
   CheckCircle,
@@ -33,17 +34,17 @@ export default function InitialAssessmentPage() {
     const trimmedSubject = currentSubject.trim()
     
     if (!trimmedSubject) {
-      alert('Please enter a subject name')
+      toast.success('Please enter a subject name')
       return
     }
     
     if (subjects.includes(trimmedSubject)) {
-      alert('Subject already added')
+      toast.success('Subject already added')
       return
     }
     
     if (subjects.length >= 5) {
-      alert('Maximum 5 subjects allowed')
+      toast.success('Maximum 5 subjects allowed')
       return
     }
     
@@ -65,13 +66,13 @@ export default function InitialAssessmentPage() {
 
   const startAssessment = async () => {
     if (subjects.length === 0) {
-      alert('Please add at least one subject')
+      toast.success('Please add at least one subject')
       return
     }
 
     try {
       setLoading(true)
-      const response = await axios.post('http://localhost:3001/api/assessment/start', {
+      const response = await api.post('/api/assessment/start', {
         studentId: user.studentId,
         subjects: subjects
       })
@@ -83,7 +84,7 @@ export default function InitialAssessmentPage() {
       }
     } catch (err) {
       console.error('Error starting assessment:', err)
-      alert('Failed to start assessment')
+      toast.success('Failed to start assessment')
     } finally {
       setLoading(false)
     }
@@ -106,7 +107,7 @@ export default function InitialAssessmentPage() {
   const submitAssessment = async () => {
     try {
       setLoading(true)
-      const response = await axios.post('http://localhost:3001/api/assessment/submit', {
+      const response = await api.post('/api/assessment/submit', {
         studentId: user.studentId,
         answers,
         questions,
@@ -119,7 +120,7 @@ export default function InitialAssessmentPage() {
       }
     } catch (err) {
       console.error('Error submitting assessment:', err)
-      alert('Failed to submit assessment')
+      toast.success('Failed to submit assessment')
     } finally {
       setLoading(false)
     }

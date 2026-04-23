@@ -1,6 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useState, useEffect } from 'react' // ✅ Removed navigate import
-import axios from 'axios'
+import { createContext, useContext, useState, useEffect } from 'react'
+import api from '../services/api'
+import { clearAuthSession, getAuthUser, setAuthSession } from '../services/authStorage'
 
 const AuthContext = createContext()
 
@@ -13,37 +14,28 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    const storedUser = localStorage.getItem('user')
+    const storedUser = getAuthUser()
     if (storedUser) {
-      try {
-        setUser(JSON.parse(storedUser))
-      } catch (err) {
-        console.error('Error parsing stored user:', err)
-        localStorage.removeItem('user')
-      }
+      setUser(storedUser)
     }
     setLoading(false)
   }, [])
 
   const login = async (email, password) => {
     try {
-      const response = await axios.post('http://localhost:3001/api/registered-students/login', {
+      const response = await api.post('/api/auth/login', {
         email,
         password
       })
 
       if (response.data.ok) {
-        const userData = {
-          studentId: response.data.studentId,
-          name: response.data.name,
-          email: response.data.email
-        }
+        const { token, studentId, name, email: userEmail } = response.data
+        const userData = { studentId, name, email: userEmail, token }
         
         setUser(userData)
-        localStorage.setItem('user', JSON.stringify(userData))
+        setAuthSession({ user: userData, token })
         
         console.log('✅ Login successful:', userData)
-        // ✅ Removed navigate - will be handled in LoginPage
         return { success: true, user: userData }
       } else {
         throw new Error(response.data.message || 'Login failed')
@@ -56,21 +48,18 @@ export function AuthProvider({ children }) {
 
   const register = async (name, email, password) => {
     try {
-      const response = await axios.post('http://localhost:3001/api/registered-students/register', {
+      const response = await api.post('/api/auth/register', {
         name,
         email,
         password
       })
 
       if (response.data.ok) {
-        const userData = {
-          studentId: response.data.studentId,
-          name: response.data.name,
-          email: response.data.email
-        }
+        const { token, studentId, name: n, email: e } = response.data
+        const userData = { studentId, name: n, email: e, token }
         
         setUser(userData)
-        localStorage.setItem('user', JSON.stringify(userData))
+        setAuthSession({ user: userData, token })
         
         console.log('✅ Registration successful:', userData)
         return { success: true, user: userData }
@@ -85,7 +74,7 @@ export function AuthProvider({ children }) {
 
   const logout = () => {
     setUser(null)
-    localStorage.removeItem('user')
+    clearAuthSession()
     console.log('✅ Logged out')
   }
 

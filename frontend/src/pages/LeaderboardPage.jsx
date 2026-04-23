@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
-import axios from 'axios'
+import api from '../services/api'
 import {
   Trophy,
   Medal,
@@ -36,9 +36,9 @@ export default function LeaderboardPage() {
       console.log('🏆 Fetching leaderboards...')
 
       const [globalRes, weeklyRes, myRankRes] = await Promise.all([
-        axios.get('http://localhost:3001/api/leaderboard/global'),
-        axios.get('http://localhost:3001/api/leaderboard/weekly'),
-        axios.get(`http://localhost:3001/api/leaderboard/student/${user.studentId}`)
+        api.get('/api/leaderboard/global'),
+        api.get('/api/leaderboard/weekly'),
+        api.get(`/api/leaderboard/student/${user.studentId}`)
       ])
 
       console.log('✅ Leaderboards loaded:', {
